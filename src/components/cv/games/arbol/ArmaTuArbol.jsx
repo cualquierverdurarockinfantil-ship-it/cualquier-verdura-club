@@ -470,7 +470,7 @@ function CropModal({ img, onCancel, onDone }) {
     <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 90, background: "rgba(0,0,0,.6)" }}>
       <div className="card-cv p-4 text-center" style={{ background: "#fffbeb", maxWidth: 320, width: "100%" }}>
         <p className="font-bangers text-2xl tracking-wide mb-1">Encuadrá tu foto</p>
-        <p className="font-fredoka text-sm text-gray-600 mb-2">Arrastrala para moverla y usá el control para acercar. Queda en tu aparato, no se sube a ningún lado.</p>
+        <p className="font-fredoka text-sm text-gray-600 mb-2">Arrastrala para moverla y usá el control para acercar. Tu foto se queda solo en tu celular: nosotros no la guardamos ni la vemos.</p>
         <canvas
           ref={cvs}
           width={CROP}
@@ -687,7 +687,7 @@ export default function ArmaTuArbol() {
         <p className="font-bangers text-2xl tracking-wide text-cv-green mb-2">Sin apuro, sin puntaje</p>
         <p className="font-fredoka text-gray-600 mb-4 leading-snug">
           Primero <strong>armás el árbol</strong>, pieza por pieza. Después lo <strong>decorás</strong> con adornos, regalos, stickers del Club
-          y hasta <strong>fotos de tu familia</strong> (se quedan en tu aparato, no se suben a ningún lado). Al final descargás tu postal de
+          y hasta <strong>fotos de tu familia</strong> (se quedan solo en tu celular: nosotros no las guardamos ni las vemos). Al final descargás tu postal de
           &quot;¡Felices fiestas!&quot;.
         </p>
         <button onClick={() => setPhase("work")} className="btn-cv-primary text-xl px-10 py-4">
@@ -891,7 +891,7 @@ export default function ArmaTuArbol() {
                       <img src={p.src} alt="Mi foto" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                     </button>
                   ))}
-                  {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center">Tu foto se queda en este aparato: no se sube a ningún lado.</p>}
+                  {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center">Tus fotos se quedan solo en tu celular: nosotros no las guardamos ni las vemos.</p>}
                 </>
               ) : (
                 curTab.items.map((it) => (
