@@ -12,7 +12,7 @@ import { createIntroSound } from "./fiestasSound";
  */
 const KEY = "cv-fiestas-intro-v1";
 const O = "/assets/fiestas/orn/";
-const AUTO_CLOSE_MS = 12000;
+const AUTO_CLOSE_MS = 14500;
 
 const ORNAMENTS = [
   [172, 150, "esfera-roja"], [228, 178, "esfera-dorada"], [150, 246, "esfera-celeste"], [250, 262, "esfera-roja"],
