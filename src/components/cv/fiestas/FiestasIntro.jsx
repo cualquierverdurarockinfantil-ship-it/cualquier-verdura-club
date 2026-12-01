@@ -2,20 +2,25 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { PieceShape, lightPoints, STAR_DOTS } from "@/components/cv/games/arbol/treeGeometry";
-import Pesebre from "./Pesebre";
+import { FIESTAS_VEG } from "@/lib/fiestas";
 
 /**
- * Entrada del tema Fiestas: se arma el arbolito (y aparece el pesebre).
+ * Entrada del tema Fiestas: se arma el arbolito y se llena de adornos y verduras.
  * Se ve SOLO LA PRIMERA VEZ que alguien entra con el tema activo (queda anotado en el aparato).
  * Para volver a verla: agregar ?intro=1 a la dirección.
  */
 const KEY = "cv-fiestas-intro-v1";
 const O = "/assets/fiestas/orn/";
-const AUTO_CLOSE_MS = 10500;
+const AUTO_CLOSE_MS = 12000;
 
 const ORNAMENTS = [
   [172, 150, "esfera-roja"], [228, 178, "esfera-dorada"], [150, 246, "esfera-celeste"], [250, 262, "esfera-roja"],
   [196, 214, "estrella"], [118, 352, "esfera-dorada"], [210, 330, "esfera-celeste"], [284, 372, "esfera-roja"], [160, 400, "campana"],
+];
+// las verduras también se acomodan en el árbol, como los adornos: [x, y, verdura, tamaño]
+const VEGS = [
+  [205, 112, "tomate", 40], [200, 268, "berenjena", 50], [130, 292, "brocoli", 50], [272, 302, "zanahoria", 52],
+  [170, 360, "cebolla", 48], [256, 328, "choclo", 50], [240, 408, "calabaza", 50], [108, 396, "rabanito", 52],
 ];
 const GIFTS = [
   [118, 468, "regalo", 46], [286, 470, "regalo-azul", 50], [330, 474, "regalo-dorado", 40],
@@ -88,7 +93,7 @@ export default function FiestasIntro() {
             style={{ fontSize: "min(13vw, 64px)", lineHeight: 1.05, color: "#fffbeb", WebkitTextStroke: "3px #1a1a1a", paintOrder: "stroke fill", textShadow: "4px 4px 0 #dc2626" }}
             initial={{ scale: 0.4, opacity: 0, y: 20 }}
             animate={{ scale: 1, opacity: 1, y: 0 }}
-            transition={{ delay: 5.4, type: "spring", stiffness: 220, damping: 12 }}
+            transition={{ delay: 6.2, type: "spring", stiffness: 220, damping: 12 }}
           >
             ¡Felices fiestas!
           </motion.p>
@@ -125,19 +130,16 @@ export default function FiestasIntro() {
               {ORNAMENTS.map(([x, y, n], i) => (
                 <motion.image key={i} href={`${O}${n}.svg`} x={x - 17} y={y - 17} width="34" height="34" {...pop(3.5 + i * 0.12)} style={box} />
               ))}
+              {/* verduras como stickers del árbol */}
+              {VEGS.map(([x, y, n, sz], i) => (
+                <motion.image key={n} href={FIESTAS_VEG[n]} x={x - sz / 2} y={y - sz / 2} width={sz} height={sz} preserveAspectRatio="xMidYMid meet" {...pop(3.7 + i * 0.2)} style={box} />
+              ))}
               {/* regalos al pie */}
               {GIFTS.map(([x, y, n, s], i) => (
-                <motion.image key={n} href={`${O}${n}.svg`} x={x - s / 2} y={y - s / 2 - 6} width={s} height={s} {...pop(4.6 + i * 0.18)} style={box} />
+                <motion.image key={n} href={`${O}${n}.svg`} x={x - s / 2} y={y - s / 2 - 6} width={s} height={s} {...pop(5.4 + i * 0.18)} style={box} />
               ))}
             </g>
 
-            {/* reno y pesebre aparecen al costado */}
-            <motion.image href={`${O}reno.svg`} x="6" y="392" width="76" height="84" {...pop(4.9)} style={box} />
-            <motion.g {...pop(5.0)} style={{ ...box }}>
-              <g transform="translate(488 382) scale(.74)">
-                <Pesebre />
-              </g>
-            </motion.g>
           </svg>
 
           <motion.button
@@ -145,7 +147,7 @@ export default function FiestasIntro() {
             className="btn-cv-primary text-xl px-10 py-3 mt-2"
             initial={{ opacity: 0, y: 14 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ delay: 6.2 }}
+            transition={{ delay: 7 }}
           >
             Entrar al Club 🎄
           </motion.button>
