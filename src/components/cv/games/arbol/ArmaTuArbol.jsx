@@ -1,0 +1,961 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { motion, AnimatePresence } from "framer-motion";
+import { FIESTAS_VEG, FIESTAS_KIDS } from "@/lib/fiestas";
+import { W, H, TIERS, PIECES, SLOTS, PieceShape, BACKGROUNDS, BULB_COLORS, lightPoints, STAR_DOTS, inTree } from "./treeGeometry";
+
+/**
+ * ARMÁ TU ARBOLITO (taller, sin tiempo ni puntaje)
+ * 1) Armalo: arrastrá las piezas (maceta, tronco, tres pisos y la punta) a su lugar.
+ * 2) Decorá: adornos, regalos, stickers del Club y hasta fotos propias (se quedan en el aparato, no se suben a ningún lado).
+ * 3) Postal: descargá una imagen de "¡Felices fiestas!" con tu arbolito.
+ */
+
+const O = "/assets/fiestas/orn/";
+const TABS = [
+  {
+    id: "adornos",
+    label: "Adornos",
+    items: ["esfera-roja", "esfera-dorada", "esfera-celeste", "estrella", "campana", "baston", "lazo", "galleta"].map((n) => ({
+      id: n,
+      src: `${O}${n}.svg`,
+      size: n.startsWith("esfera") ? 38 : 44,
+      spawn: "tree",
+    })),
+  },
+  {
+    id: "regalos",
+    label: "Regalos y más",
+    items: [
+      { id: "regalo", src: `${O}regalo.svg`, size: 54, spawn: "floor" },
+      { id: "regalo-azul", src: `${O}regalo-azul.svg`, size: 54, spawn: "floor" },
+      { id: "regalo-dorado", src: `${O}regalo-dorado.svg`, size: 54, spawn: "floor" },
+      { id: "pan-dulce", src: `${O}pan-dulce.svg`, size: 52, spawn: "floor" },
+      { id: "copa", src: `${O}copa.svg`, size: 46, spawn: "floor" },
+      { id: "vela", src: `${O}vela.svg`, size: 46, spawn: "floor" },
+      { id: "reno", src: `${O}reno.svg`, size: 70, spawn: "free" },
+      { id: "trineo", src: `${O}trineo.svg`, size: 96, spawn: "free" },
+    ],
+  },
+  {
+    id: "club",
+    label: "Club Verdura",
+    items: [
+      ...Object.entries(FIESTAS_VEG).map(([id, src]) => ({ id, src, size: 66, spawn: "free" })),
+      ...Object.entries(FIESTAS_KIDS).map(([id, src]) => ({ id, src, size: 80, spawn: "free" })),
+    ],
+  },
+];
+
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+function spawnPoint(kind) {
+  if (kind === "tree") {
+    for (let i = 0; i < 40; i++) {
+      const x = rnd(110, 290);
+      const y = rnd(90, 410);
+      if (inTree(x, y)) return [x, y];
+    }
+    return [200, 300];
+  }
+  if (kind === "floor") return [rnd(80, 320), rnd(452, 470)];
+  return [rnd(110, 290), rnd(180, 330)];
+}
+
+function loadImg(src) {
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => resolve(im);
+    im.onerror = () => resolve(null);
+    im.src = src;
+  });
+}
+
+/* ---------------- postal (canvas 1080 x 1350) ---------------- */
+function drawBow(g, x, y, s) {
+  g.save();
+  g.translate(x, y);
+  g.scale(s, s);
+  g.lineJoin = "round";
+  g.lineWidth = 5;
+  g.strokeStyle = "#1a1a1a";
+  g.fillStyle = "#dc2626";
+  [-1, 1].forEach((d) => {
+    g.beginPath();
+    g.moveTo(0, 0);
+    g.bezierCurveTo(d * 34, -34, d * 70, -26, d * 62, 2);
+    g.bezierCurveTo(d * 56, 26, d * 22, 20, 0, 0);
+    g.fill();
+    g.stroke();
+  });
+  g.fillStyle = "#b91c1c";
+  [-1, 1].forEach((d) => {
+    g.beginPath();
+    g.moveTo(d * 4, 6);
+    g.lineTo(d * 26, 46);
+    g.lineTo(d * 12, 42);
+    g.lineTo(d * 4, 50);
+    g.lineTo(d * -2, 12);
+    g.closePath();
+    g.fill();
+    g.stroke();
+  });
+  g.fillStyle = "#facc15";
+  g.beginPath();
+  g.arc(0, 0, 13, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.restore();
+}
+
+function drawBulb(g, x, y, color, halo = true) {
+  g.save();
+  if (halo) {
+    g.globalAlpha = 0.28;
+    g.fillStyle = color;
+    g.beginPath();
+    g.arc(x, y, 22, 0, Math.PI * 2);
+    g.fill();
+  }
+  g.globalAlpha = 1;
+  g.fillStyle = color;
+  g.strokeStyle = "#1a1a1a";
+  g.lineWidth = 3;
+  g.beginPath();
+  g.ellipse(x, y, 9, 12, 0, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  g.fillStyle = "rgba(255,255,255,.75)";
+  g.beginPath();
+  g.ellipse(x - 3, y - 4, 2.4, 4, 0, 0, Math.PI * 2);
+  g.fill();
+  g.restore();
+}
+
+async function buildPostal({ built, items, lights, bg }) {
+  const cw = 1080;
+  const ch = 1350;
+  const canvas = document.createElement("canvas");
+  canvas.width = cw;
+  canvas.height = ch;
+  const g = canvas.getContext("2d");
+  try {
+    await Promise.all([document.fonts.load("110px Bangers"), document.fonts.load("40px Fredoka")]);
+  } catch {
+    /* fuentes de respaldo */
+  }
+
+  const k = 1.7;
+  const ox = (cw - W * k) / 2;
+  const oy = 232;
+
+  const grad = g.createLinearGradient(0, 0, 0, ch);
+  grad.addColorStop(0, bg.sky[0]);
+  grad.addColorStop(0.65, bg.sky[1]);
+  grad.addColorStop(1, bg.sky[2]);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, cw, ch);
+
+  if (bg.stars) {
+    g.fillStyle = "#fde68a";
+    STAR_DOTS.forEach(([x, y, r]) => {
+      g.beginPath();
+      g.arc(ox + x * k, oy + y * k, r * 2.4, 0, Math.PI * 2);
+      g.fill();
+    });
+  }
+  if (bg.moon) {
+    g.fillStyle = "#fef9c3";
+    g.beginPath();
+    g.arc(ox + 338 * k, oy + 50 * k, 30, 0, Math.PI * 2);
+    g.fill();
+  }
+
+  g.save();
+  g.translate(ox, oy);
+  g.scale(k, k);
+  g.lineJoin = "round";
+  g.lineWidth = 3.4;
+  g.strokeStyle = "#1a1a1a";
+  // piso
+  g.fillStyle = bg.floor;
+  g.beginPath();
+  g.ellipse(200, 484, 200, 22, 0, 0, Math.PI * 2);
+  g.fill();
+  g.stroke();
+  if (bg.rug) {
+    g.fillStyle = bg.rug;
+    g.beginPath();
+    g.ellipse(200, 486, 120, 14, 0, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+  // árbol armado
+  const parts = ["trunk", "t3", "t2", "t1"];
+  const trunk = built.trunk && true;
+  if (trunk) {
+    g.fillStyle = "#92400e";
+    g.fillRect(188, 420, 24, 40);
+    g.strokeRect(188, 420, 24, 40);
+  }
+  [...TIERS].reverse().forEach((t) => {
+    if (!built[t.key]) return;
+    const p = new Path2D(t.d);
+    g.fillStyle = t.fill;
+    g.fill(p);
+    g.stroke(p);
+  });
+  void parts;
+  if (built.pot === "pot-roja") {
+    const p = new Path2D("M152 452 H248 L236 496 H164 Z");
+    g.fillStyle = "#dc2626";
+    g.fill(p);
+    g.stroke(p);
+    g.strokeStyle = "#facc15";
+    g.lineWidth = 5;
+    g.beginPath();
+    g.moveTo(154, 462);
+    g.lineTo(246, 462);
+    g.stroke();
+    g.strokeStyle = "#1a1a1a";
+    g.lineWidth = 3.4;
+  } else if (built.pot === "pot-madera") {
+    g.fillStyle = "#b45309";
+    g.beginPath();
+    g.roundRect(150, 452, 100, 44, 3);
+    g.fill();
+    g.stroke();
+    g.strokeStyle = "#78350f";
+    g.lineWidth = 2.4;
+    g.beginPath();
+    g.moveTo(150, 466);
+    g.lineTo(250, 466);
+    g.moveTo(150, 481);
+    g.lineTo(250, 481);
+    g.moveTo(200, 452);
+    g.lineTo(200, 496);
+    g.stroke();
+    g.strokeStyle = "#1a1a1a";
+    g.lineWidth = 3.4;
+  }
+  if (built.top === "top-star") {
+    const pts = [];
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? 22 : 9;
+      const a = -Math.PI / 2 + (i * Math.PI) / 5;
+      pts.push([200 + r * Math.cos(a), 44 + r * Math.sin(a)]);
+    }
+    g.fillStyle = "#facc15";
+    g.beginPath();
+    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+    g.closePath();
+    g.fill();
+    g.stroke();
+  } else if (built.top === "top-lazo") {
+    g.fillStyle = "#dc2626";
+    [-1, 1].forEach((d) => {
+      g.beginPath();
+      g.moveTo(200, 46);
+      g.bezierCurveTo(200 + d * 20, 22, 200 + d * 40, 26, 200 + d * 36, 44);
+      g.bezierCurveTo(200 + d * 34, 60, 200 + d * 12, 56, 200, 46);
+      g.fill();
+      g.stroke();
+    });
+    g.fillStyle = "#facc15";
+    g.beginPath();
+    g.arc(200, 46, 8, 0, Math.PI * 2);
+    g.fill();
+    g.stroke();
+  }
+  if (lights) {
+    lightPoints().forEach((p) => drawBulb(g, p.x, p.y, p.c, true));
+  }
+  // adornos, regalos y stickers puestos
+  const srcs = [...new Set(items.map((i) => i.src))];
+  const imgs = {};
+  await Promise.all(srcs.map(async (s) => (imgs[s] = await loadImg(s))));
+  items.forEach((it) => {
+    const im = imgs[it.src];
+    if (!im) return;
+    const r = Math.min(it.s / im.width, it.s / im.height);
+    const w = im.width * r;
+    const h = im.height * r;
+    g.save();
+    g.translate(it.x, it.y);
+    g.rotate((it.rot * Math.PI) / 180);
+    g.drawImage(im, -w / 2, -h / 2, w, h);
+    g.restore();
+  });
+  g.restore();
+
+  // cinta con el saludo
+  g.textAlign = "center";
+  g.textBaseline = "alphabetic";
+  const title = "¡Felices fiestas!";
+  g.fillStyle = "#dc2626";
+  g.strokeStyle = "#1a1a1a";
+  g.lineWidth = 7;
+  g.beginPath();
+  g.roundRect(80, 72, cw - 160, 138, 30);
+  g.fill();
+  g.stroke();
+  g.strokeStyle = "#facc15";
+  g.lineWidth = 4;
+  g.setLineDash([2, 12]);
+  g.lineCap = "round";
+  g.beginPath();
+  g.roundRect(96, 88, cw - 192, 106, 20);
+  g.stroke();
+  g.setLineDash([]);
+  g.font = "112px Bangers, Impact, sans-serif";
+  g.lineJoin = "round";
+  g.lineWidth = 12;
+  g.strokeStyle = "#1a1a1a";
+  g.strokeText(title, cw / 2, 176);
+  g.fillStyle = "#fffbeb";
+  g.fillText(title, cw / 2, 176);
+
+  // saludo + logo
+  g.fillStyle = "#fffbeb";
+  g.strokeStyle = "rgba(0,0,0,.45)";
+  g.lineWidth = 6;
+  g.font = "44px Fredoka, Arial, sans-serif";
+  g.strokeText("Que la pasen en familia, con la mesa llena 🎄", cw / 2, 1150);
+  g.fillText("Que la pasen en familia, con la mesa llena 🎄", cw / 2, 1150);
+  const plateW = 780;
+  const plateH = 100;
+  const px = (cw - plateW) / 2;
+  const py = 1170;
+  g.fillStyle = "#fffbeb";
+  g.strokeStyle = "#1a1a1a";
+  g.lineWidth = 5;
+  g.beginPath();
+  g.roundRect(px, py, plateW, plateH, 28);
+  g.fill();
+  g.stroke();
+  const logo = await loadImg("/assets/fiestas/logo-verde-sombra-roja.png");
+  if (logo) {
+    const lw = 600;
+    const lh = lw * (logo.height / logo.width);
+    g.drawImage(logo, (cw - lw) / 2, py + (plateH - lh) / 2, lw, lh);
+  }
+
+  // marco navideño
+  const band = 46;
+  g.save();
+  g.fillStyle = "#14532d";
+  g.beginPath();
+  g.rect(0, 0, cw, ch);
+  g.rect(band, band, cw - 2 * band, ch - 2 * band);
+  g.fill("evenodd");
+  g.strokeStyle = "#dc2626";
+  g.lineWidth = 8;
+  g.strokeRect(band, band, cw - 2 * band, ch - 2 * band);
+  g.strokeStyle = "#1a1a1a";
+  g.lineWidth = 5;
+  g.strokeRect(2.5, 2.5, cw - 5, ch - 5);
+  g.restore();
+  const mid = band / 2;
+  let n = 0;
+  for (let x = 100; x <= cw - 100; x += 62) {
+    drawBulb(g, x, mid, BULB_COLORS[n % BULB_COLORS.length]);
+    drawBulb(g, x + 31, ch - mid, BULB_COLORS[(n + 3) % BULB_COLORS.length]);
+    n++;
+  }
+  for (let y = 100; y <= ch - 100; y += 62) {
+    drawBulb(g, mid, y, BULB_COLORS[(n + 1) % BULB_COLORS.length]);
+    drawBulb(g, cw - mid, y + 31, BULB_COLORS[(n + 4) % BULB_COLORS.length]);
+    n++;
+  }
+  [[58, 58], [cw - 58, 58], [58, ch - 58], [cw - 58, ch - 58]].forEach(([x, y]) => drawBow(g, x, y, 0.62));
+
+  return canvas.toDataURL("image/png");
+}
+
+/* ---------------- fotos propias: esfera con tu foto (todo en el aparato) ---------------- */
+const CROP = 240;
+
+async function readImage(file) {
+  try {
+    return await createImageBitmap(file, { imageOrientation: "from-image" });
+  } catch {
+    const url = URL.createObjectURL(file);
+    const im = await loadImg(url);
+    URL.revokeObjectURL(url);
+    return im;
+  }
+}
+
+function drawCrop(g, img, size, zoom, ox, oy) {
+  const w = img.width;
+  const h = img.height;
+  const base = size / Math.min(w, h);
+  const sc = base * zoom;
+  g.drawImage(img, size / 2 - (w * sc) / 2 + ox, size / 2 - (h * sc) / 2 + oy, w * sc, h * sc);
+}
+
+function makeOrnament(img, zoom, ox, oy) {
+  const c = document.createElement("canvas");
+  c.width = 256;
+  c.height = 256;
+  const g = c.getContext("2d");
+  const r = 104;
+  const cx = 128;
+  const cy = 146;
+  g.save();
+  g.beginPath();
+  g.arc(cx, cy, r, 0, Math.PI * 2);
+  g.clip();
+  g.translate(cx - r, cy - r);
+  const k = (2 * r) / CROP;
+  g.scale(k, k);
+  drawCrop(g, img, CROP, zoom, ox, oy);
+  g.restore();
+  g.lineWidth = 10;
+  g.strokeStyle = "#facc15";
+  g.beginPath();
+  g.arc(cx, cy, r + 2, 0, Math.PI * 2);
+  g.stroke();
+  g.lineWidth = 4;
+  g.strokeStyle = "#1a1a1a";
+  g.beginPath();
+  g.arc(cx, cy, r + 8, 0, Math.PI * 2);
+  g.stroke();
+  g.beginPath();
+  g.arc(cx, cy, r - 3, 0, Math.PI * 2);
+  g.stroke();
+  // capuchón dorado + hilito
+  g.fillStyle = "#facc15";
+  g.beginPath();
+  g.roundRect(104, 18, 48, 30, 6);
+  g.fill();
+  g.stroke();
+  g.lineWidth = 5;
+  g.beginPath();
+  g.arc(128, 14, 12, Math.PI, 0);
+  g.stroke();
+  return c.toDataURL("image/png");
+}
+
+function CropModal({ img, onCancel, onDone }) {
+  const cvs = useRef(null);
+  const [zoom, setZoom] = useState(1);
+  const [off, setOff] = useState({ x: 0, y: 0 });
+  const dr = useRef(null);
+
+  useEffect(() => {
+    const c = cvs.current;
+    if (!c) return;
+    const g = c.getContext("2d");
+    g.clearRect(0, 0, CROP, CROP);
+    g.fillStyle = "#e5e7eb";
+    g.fillRect(0, 0, CROP, CROP);
+    drawCrop(g, img, CROP, zoom, off.x, off.y);
+    // oscurece afuera del círculo
+    g.save();
+    g.fillStyle = "rgba(0,0,0,.55)";
+    g.beginPath();
+    g.rect(0, 0, CROP, CROP);
+    g.arc(CROP / 2, CROP / 2, 100, 0, Math.PI * 2, true);
+    g.fill("evenodd");
+    g.restore();
+    g.strokeStyle = "#facc15";
+    g.lineWidth = 4;
+    g.beginPath();
+    g.arc(CROP / 2, CROP / 2, 100, 0, Math.PI * 2);
+    g.stroke();
+  }, [img, zoom, off]);
+
+  return (
+    <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 90, background: "rgba(0,0,0,.6)" }}>
+      <div className="card-cv p-4 text-center" style={{ background: "#fffbeb", maxWidth: 320, width: "100%" }}>
+        <p className="font-bangers text-2xl tracking-wide mb-1">Encuadrá tu foto</p>
+        <p className="font-fredoka text-sm text-gray-600 mb-2">Arrastrala para moverla y usá el control para acercar. Queda en tu aparato, no se sube a ningún lado.</p>
+        <canvas
+          ref={cvs}
+          width={CROP}
+          height={CROP}
+          className="mx-auto rounded-xl"
+          style={{ width: CROP, height: CROP, touchAction: "none", cursor: "grab", border: "3px solid #1a1a1a", maxWidth: "100%" }}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture?.(e.pointerId);
+            dr.current = { x: e.clientX, y: e.clientY, ox: off.x, oy: off.y };
+          }}
+          onPointerMove={(e) => {
+            if (!dr.current) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            const f = CROP / rect.width;
+            setOff({ x: dr.current.ox + (e.clientX - dr.current.x) * f, y: dr.current.oy + (e.clientY - dr.current.y) * f });
+          }}
+          onPointerUp={() => (dr.current = null)}
+          onPointerCancel={() => (dr.current = null)}
+        />
+        <input type="range" min="1" max="3" step="0.02" value={zoom} onChange={(e) => setZoom(Number(e.target.value))} className="w-full mt-3" aria-label="Acercar" />
+        <div className="flex gap-2 mt-3">
+          <button onClick={onCancel} className="flex-1 font-bangers tracking-wide text-lg rounded-full py-2" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
+            Cancelar
+          </button>
+          <button onClick={() => onDone(makeOrnament(img, zoom, off.x, off.y))} className="flex-1 btn-cv-primary text-lg py-2">
+            ¡Listo!
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- el taller ---------------- */
+export default function ArmaTuArbol() {
+  const [phase, setPhase] = useState("intro"); // intro | work
+  const [step, setStep] = useState("build"); // build | decor
+  const [built, setBuilt] = useState({});
+  const [items, setItems] = useState([]); // {uid, src, x, y, s, rot}
+  const [selected, setSelected] = useState(null);
+  const [tab, setTab] = useState("adornos");
+  const [lights, setLights] = useState(true);
+  const [bgId, setBgId] = useState("noche");
+  const [photos, setPhotos] = useState([]);
+  const [cropImg, setCropImg] = useState(null);
+  const [drag, setDrag] = useState(null);
+  const [postal, setPostal] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [justBuilt, setJustBuilt] = useState(false);
+
+  const areaRef = useRef(null);
+  const svgRef = useRef(null);
+  const fileRef = useRef(null);
+  const [area, setArea] = useState({ w: 320, h: 400 });
+  const dragRef = useRef(null);
+  const itemDrag = useRef(null);
+  const uidRef = useRef(1);
+  const builtRef = useRef({});
+  builtRef.current = built;
+
+  const bg = BACKGROUNDS.find((b) => b.id === bgId) || BACKGROUNDS[0];
+  const complete = SLOTS.every((s) => built[s]);
+
+  useEffect(() => {
+    if (phase !== "work") return undefined;
+    const el = areaRef.current;
+    if (!el) return undefined;
+    const measure = () => setArea({ w: el.clientWidth - 24, h: el.clientHeight - 8 });
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [phase]);
+
+  useEffect(() => {
+    if (phase !== "work") return undefined;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = prev;
+    };
+  }, [phase]);
+
+  // cuando está todo armado, pasamos a decorar
+  useEffect(() => {
+    if (step !== "build" || !complete) return undefined;
+    setJustBuilt(true);
+    const t = setTimeout(() => {
+      setStep("decor");
+      setJustBuilt(false);
+    }, 1700);
+    return () => clearTimeout(t);
+  }, [complete, step]);
+
+  const toUnits = useCallback((clientX, clientY) => {
+    const r = svgRef.current?.getBoundingClientRect();
+    if (!r) return null;
+    return [((clientX - r.left) / r.width) * W, ((clientY - r.top) / r.height) * H, r.width];
+  }, []);
+
+  /* ----- armar: arrastrar piezas de la bandeja ----- */
+  const pieceDown = (e, key) => {
+    e.preventDefault();
+    const d = { key, x: e.clientX, y: e.clientY };
+    dragRef.current = d;
+    setDrag(d);
+  };
+  useEffect(() => {
+    if (!drag) return undefined;
+    const move = (e) => {
+      const d = { ...dragRef.current, x: e.clientX, y: e.clientY };
+      dragRef.current = d;
+      setDrag(d);
+    };
+    const up = (e) => {
+      const d = dragRef.current;
+      dragRef.current = null;
+      setDrag(null);
+      if (!d) return;
+      const u = toUnits(e.clientX, e.clientY);
+      const piece = PIECES.find((p) => p.key === d.key);
+      if (!u || !piece) return;
+      const dist = Math.hypot(u[0] - piece.c[0], u[1] - piece.c[1]);
+      if (dist <= 75 && !builtRef.current[piece.slot]) setBuilt((b) => ({ ...b, [piece.slot]: piece.key }));
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    window.addEventListener("pointercancel", up);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      window.removeEventListener("pointercancel", up);
+    };
+  }, [drag === null, toUnits]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /* ----- decorar ----- */
+  const addItem = (it) => {
+    const [x, y] = spawnPoint(it.spawn);
+    const uid = uidRef.current++;
+    setItems((a) => [...a, { uid, src: it.src, x, y, s: it.size, rot: 0 }]);
+    setSelected(uid);
+  };
+  const upd = (uid, fn) => setItems((a) => a.map((i) => (i.uid === uid ? { ...i, ...fn(i) } : i)));
+  const sel = items.find((i) => i.uid === selected);
+
+  const itemDown = (e, uid) => {
+    e.stopPropagation();
+    const it = items.find((i) => i.uid === uid);
+    const u = toUnits(e.clientX, e.clientY);
+    if (!it || !u) return;
+    svgRef.current?.setPointerCapture?.(e.pointerId);
+    itemDrag.current = { uid, dx: it.x - u[0], dy: it.y - u[1] };
+    setSelected(uid);
+  };
+  const svgMove = (e) => {
+    const d = itemDrag.current;
+    if (!d) return;
+    const u = toUnits(e.clientX, e.clientY);
+    if (!u) return;
+    upd(d.uid, () => ({ x: Math.max(10, Math.min(W - 10, u[0] + d.dx)), y: Math.max(10, Math.min(H - 6, u[1] + d.dy)) }));
+  };
+  const svgUp = () => {
+    itemDrag.current = null;
+  };
+
+  const pickPhoto = async (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (!f) return;
+    const im = await readImage(f);
+    if (im) setCropImg(im);
+  };
+  const photoDone = (src) => {
+    setCropImg(null);
+    const id = `foto-${uidRef.current++}`;
+    setPhotos((p) => [...p, { id, src }]);
+    addItem({ src, size: 58, spawn: "free" });
+  };
+
+  const makePostal = async () => {
+    setBusy(true);
+    try {
+      setPostal(await buildPostal({ built, items, lights, bg }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const download = () => {
+    if (!postal) return;
+    const a = document.createElement("a");
+    a.href = postal;
+    a.download = "felices-fiestas-mi-arbolito.png";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  };
+
+  const reset = () => {
+    setBuilt({});
+    setItems([]);
+    setSelected(null);
+    setStep("build");
+    setPostal(null);
+  };
+
+  /* ---------- intro ---------- */
+  if (phase === "intro") {
+    return (
+      <div className="card-cv p-6 md:p-10 text-center max-w-xl mx-auto" style={{ background: "#16a34a15" }}>
+        <motion.div className="text-7xl mb-3" animate={{ rotate: [-6, 6, -6] }} transition={{ duration: 2.4, repeat: Infinity }}>
+          🎄
+        </motion.div>
+        <h2 className="text-4xl font-bangers tracking-wider text-cv-dark mb-2">Armá tu Arbolito</h2>
+        <p className="font-bangers text-2xl tracking-wide text-cv-green mb-2">Sin apuro, sin puntaje</p>
+        <p className="font-fredoka text-gray-600 mb-4 leading-snug">
+          Primero <strong>armás el árbol</strong>, pieza por pieza. Después lo <strong>decorás</strong> con adornos, regalos, stickers del Club
+          y hasta <strong>fotos de tu familia</strong> (se quedan en tu aparato, no se suben a ningún lado). Al final descargás tu postal de
+          &quot;¡Felices fiestas!&quot;.
+        </p>
+        <button onClick={() => setPhase("work")} className="btn-cv-primary text-xl px-10 py-4">
+          ¡A armar!
+        </button>
+      </div>
+    );
+  }
+
+  /* ---------- taller (pantalla completa) ---------- */
+  const badge = { background: "#fffbeb", color: "#1a1a1a", border: "2px solid #1a1a1a", padding: "2px 12px" };
+  const stageW = Math.max(120, Math.min(area.w, area.h * (W / H), 460));
+  const stageH = stageW * (H / W);
+  const pxPerUnit = stageW / W;
+  const bulbs = lightPoints();
+  const placedPieces = SLOTS.map((s) => built[s]).filter(Boolean);
+  const trayPieces = PIECES.filter((p) => !built[p.slot]);
+  const curTab = TABS.find((t) => t.id === tab);
+  const btn = { border: "3px solid #1a1a1a", background: "#fff", borderRadius: 999, padding: "4px 12px", boxShadow: "2px 2px 0 #1a1a1a" };
+
+  const overlay = (
+    <div
+      className="fixed inset-0 flex flex-col"
+      style={{ zIndex: 70, background: "#fff8ec", WebkitUserSelect: "none", userSelect: "none", WebkitTouchCallout: "none" }}
+    >
+      <div className="flex items-center justify-between gap-2 px-3 pt-3 pb-2 font-bangers tracking-wider text-lg shrink-0">
+        <button onClick={() => setPhase("intro")} className="rounded-full font-bangers" style={{ ...badge, background: "#fff", cursor: "pointer" }} aria-label="Salir">
+          ✕ Salir
+        </button>
+        <div className="flex gap-1">
+          <button
+            onClick={() => setStep("build")}
+            className="rounded-full font-bangers"
+            style={{ ...badge, background: step === "build" ? "#bbf7d0" : "#fff", cursor: "pointer" }}
+          >
+            1 Armalo
+          </button>
+          <button
+            onClick={() => complete && setStep("decor")}
+            disabled={!complete}
+            className="rounded-full font-bangers"
+            style={{ ...badge, background: step === "decor" ? "#bbf7d0" : "#fff", opacity: complete ? 1 : 0.45, cursor: complete ? "pointer" : "default" }}
+          >
+            2 Decorá
+          </button>
+        </div>
+        <button onClick={reset} className="rounded-full font-bangers" style={{ ...badge, background: "#fff", cursor: "pointer" }} aria-label="Empezar de nuevo">
+          ↺
+        </button>
+      </div>
+
+      <div ref={areaRef} className="flex-1 min-h-0 flex items-center justify-center px-3">
+        <div className="relative shrink-0" style={{ width: stageW, height: stageH }}>
+          <svg
+            ref={svgRef}
+            viewBox={`0 0 ${W} ${H}`}
+            width={stageW}
+            height={stageH}
+            onPointerMove={svgMove}
+            onPointerUp={svgUp}
+            onPointerCancel={svgUp}
+            onPointerDown={() => setSelected(null)}
+            style={{ display: "block", borderRadius: 24, border: "4px solid #1a1a1a", touchAction: "none", background: bg.sky[1] }}
+          >
+            <defs>
+              <linearGradient id="at-sky" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stopColor={bg.sky[0]} />
+                <stop offset=".65" stopColor={bg.sky[1]} />
+                <stop offset="1" stopColor={bg.sky[2]} />
+              </linearGradient>
+            </defs>
+            <rect width={W} height={H} fill="url(#at-sky)" />
+            {bg.stars && STAR_DOTS.map(([x, y, r], i) => <circle key={i} cx={x} cy={y} r={r * 1.4} fill="#fde68a" />)}
+            {bg.moon && <circle cx="338" cy="50" r="18" fill="#fef9c3" />}
+            <ellipse cx="200" cy="484" rx="200" ry="22" fill={bg.floor} stroke="#1a1a1a" strokeWidth="3.4" />
+            {bg.rug && <ellipse cx="200" cy="486" rx="120" ry="14" fill={bg.rug} stroke="#1a1a1a" strokeWidth="3.4" />}
+
+            {/* casilleros vacíos (solo mientras se arma) */}
+            {step === "build" &&
+              SLOTS.filter((s) => !built[s]).map((s) => {
+                const key = s === "pot" ? "pot-roja" : s === "top" ? "top-star" : s;
+                return (
+                  <g key={s} opacity=".9">
+                    <PieceShape k={key} ghost />
+                  </g>
+                );
+              })}
+
+            {/* piezas ya puestas (tocá una para sacarla mientras armás) */}
+            {["trunk", "t3", "t2", "t1", "pot", "top"].map((s) =>
+              built[s] ? (
+                <motion.g
+                  key={built[s]}
+                  initial={{ scale: 0.7, opacity: 0.4 }}
+                  animate={{ scale: 1, opacity: 1 }}
+                  transition={{ type: "spring", stiffness: 380, damping: 14 }}
+                  style={{ transformBox: "fill-box", transformOrigin: "center", cursor: step === "build" ? "pointer" : "default" }}
+                  onPointerDown={
+                    step === "build"
+                      ? (e) => {
+                          e.stopPropagation();
+                          setBuilt((b) => {
+                            const n = { ...b };
+                            delete n[s];
+                            return n;
+                          });
+                        }
+                      : undefined
+                  }
+                >
+                  <PieceShape k={built[s]} />
+                </motion.g>
+              ) : null
+            )}
+
+            {/* luces */}
+            {lights &&
+              complete &&
+              bulbs.map((p) => (
+                <g key={p.i}>
+                  <circle cx={p.x} cy={p.y} r="10" fill={p.c} opacity=".28" />
+                  <ellipse cx={p.x} cy={p.y} rx="4.4" ry="6" fill={p.c} stroke="#1a1a1a" strokeWidth="1.6">
+                    <animate attributeName="opacity" values="1;.35;1" dur="1.8s" begin={`${-(p.i % 4) * 0.45}s`} repeatCount="indefinite" />
+                  </ellipse>
+                </g>
+              ))}
+
+            {/* adornos y stickers */}
+            {items.map((it) => (
+              <g key={it.uid} transform={`translate(${it.x} ${it.y}) rotate(${it.rot})`} onPointerDown={(e) => itemDown(e, it.uid)} style={{ cursor: "grab" }}>
+                <image href={it.src} x={-it.s / 2} y={-it.s / 2} width={it.s} height={it.s} preserveAspectRatio="xMidYMid meet" draggable={false} />
+                {selected === it.uid && <rect x={-it.s / 2 - 3} y={-it.s / 2 - 3} width={it.s + 6} height={it.s + 6} rx="6" fill="none" stroke="#2563eb" strokeWidth="2.4" strokeDasharray="5 4" />}
+              </g>
+            ))}
+          </svg>
+
+          {step === "build" && !justBuilt && (
+            <div className="absolute inset-x-0 top-2 text-center pointer-events-none">
+              <span className="font-bangers tracking-wide text-base px-3 py-1 rounded-full" style={{ background: "#fffbeb", border: "2px solid #1a1a1a" }}>
+                Arrastrá cada pieza a su lugar punteado
+              </span>
+            </div>
+          )}
+          <AnimatePresence>
+            {justBuilt && (
+              <motion.div className="absolute inset-0 flex items-center justify-center pointer-events-none" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }}>
+                <span className="font-bangers text-3xl tracking-wider px-5 py-2 rounded-2xl" style={{ background: "#fffbeb", border: "3px solid #1a1a1a", color: "#16a34a" }}>
+                  ¡Quedó armado! 🎄
+                </span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </div>
+
+      {/* bandeja */}
+      <div className="shrink-0 px-3 pb-3 pt-2">
+        {step === "build" ? (
+          <div className="flex flex-wrap justify-center gap-2 items-end" style={{ minHeight: 84 }}>
+            {trayPieces.length === 0 && <p className="font-bangers text-xl text-cv-green">¡Todo en su lugar!</p>}
+            {trayPieces.map((p) => {
+              const [bx, by, bw, bh] = p.box;
+              const sc = Math.min(1, 70 / Math.max(bw, bh));
+              return (
+                <div
+                  key={p.key}
+                  onPointerDown={(e) => pieceDown(e, p.key)}
+                  style={{ touchAction: "none", cursor: "grab", width: bw * sc + 8, height: bh * sc + 8, opacity: drag?.key === p.key ? 0.3 : 1 }}
+                  aria-label={p.label}
+                >
+                  <svg viewBox={`${bx - 4} ${by - 4} ${bw + 8} ${bh + 8}`} width={bw * sc + 8} height={bh * sc + 8} style={{ pointerEvents: "none", overflow: "visible" }}>
+                    <PieceShape k={p.key} />
+                  </svg>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <>
+            <div className="flex gap-1 mb-2 overflow-x-auto">
+              {[...TABS, { id: "fotos", label: "📷 Mis fotos" }].map((t) => (
+                <button
+                  key={t.id}
+                  onClick={() => setTab(t.id)}
+                  className="font-bangers tracking-wide shrink-0 rounded-full"
+                  style={{ border: "2px solid #1a1a1a", padding: "2px 12px", background: tab === t.id ? "#bbf7d0" : "#fff" }}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+            <div className="flex gap-2 overflow-x-auto pb-1" style={{ height: 66 }}>
+              {tab === "fotos" ? (
+                <>
+                  <button onClick={() => fileRef.current?.click()} className="shrink-0 font-bangers tracking-wide rounded-2xl px-3" style={{ border: "3px dashed #6b7280", background: "#fff", width: 120 }}>
+                    ➕ Subir foto
+                  </button>
+                  <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
+                  {photos.map((p) => (
+                    <button key={p.id} onClick={() => addItem({ src: p.src, size: 58, spawn: "free" })} className="shrink-0" style={{ width: 62, height: 62 }}>
+                      <img src={p.src} alt="Mi foto" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                    </button>
+                  ))}
+                  {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center">Tu foto se queda en este aparato: no se sube a ningún lado.</p>}
+                </>
+              ) : (
+                curTab.items.map((it) => (
+                  <button key={it.id} onClick={() => addItem(it)} className="shrink-0" style={{ width: 62, height: 62 }} aria-label={it.id}>
+                    <img src={it.src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                  </button>
+                ))
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2 mt-2 font-bangers tracking-wide" style={{ minHeight: 40 }}>
+              {sel ? (
+                <>
+                  <button style={btn} onClick={() => upd(sel.uid, (i) => ({ s: Math.max(24, i.s - 8) }))}>➖</button>
+                  <button style={btn} onClick={() => upd(sel.uid, (i) => ({ s: Math.min(180, i.s + 8) }))}>➕</button>
+                  <button style={btn} onClick={() => upd(sel.uid, (i) => ({ rot: (i.rot + 20) % 360 }))}>↻</button>
+                  <button style={btn} onClick={() => setItems((a) => [...a.filter((i) => i.uid !== sel.uid), sel])}>⬆️ Al frente</button>
+                  <button style={{ ...btn, background: "#fecaca" }} onClick={() => { setItems((a) => a.filter((i) => i.uid !== sel.uid)); setSelected(null); }}>🗑️</button>
+                </>
+              ) : (
+                <span className="font-fredoka text-sm text-gray-500">Tocá un sticker para agrandarlo, girarlo o sacarlo</span>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2 mt-2 font-bangers tracking-wide">
+              <button style={{ ...btn, background: lights ? "#fef08a" : "#fff" }} onClick={() => setLights((l) => !l)}>💡 Luces</button>
+              <button style={btn} onClick={() => setBgId(BACKGROUNDS[(BACKGROUNDS.findIndex((b) => b.id === bgId) + 1) % BACKGROUNDS.length].id)}>🖼️ {bg.label}</button>
+              <button style={{ ...btn, background: "#f9a8d4" }} onClick={makePostal} disabled={busy}>{busy ? "Armando…" : "📸 Postal"}</button>
+            </div>
+          </>
+        )}
+      </div>
+
+      {postal && (
+        <div className="fixed inset-0 flex flex-col items-center justify-center p-4" style={{ zIndex: 80, background: "rgba(0,0,0,.7)" }}>
+          <img src={postal} alt="Tu postal de Felices fiestas" style={{ maxHeight: "68vh", maxWidth: "92vw", borderRadius: 16, border: "4px solid #fff" }} />
+          <div className="flex flex-col gap-2 mt-4 w-full" style={{ maxWidth: 320 }}>
+            <button onClick={download} className="btn-cv-primary text-lg py-3">⬇️ Descargar mi postal</button>
+            <button onClick={() => setPostal(null)} className="font-bangers tracking-wide text-lg rounded-full py-2" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
+              Seguir decorando
+            </button>
+          </div>
+        </div>
+      )}
+
+      {cropImg && <CropModal img={cropImg} onCancel={() => setCropImg(null)} onDone={photoDone} />}
+    </div>
+  );
+
+  const ghost = drag ? PIECES.find((p) => p.key === drag.key) : null;
+  return (
+    <>
+      {createPortal(overlay, document.body)}
+      {ghost &&
+        createPortal(
+          <svg
+            viewBox={`${ghost.box[0] - 4} ${ghost.box[1] - 4} ${ghost.box[2] + 8} ${ghost.box[3] + 8}`}
+            width={(ghost.box[2] + 8) * pxPerUnit}
+            height={(ghost.box[3] + 8) * pxPerUnit}
+            style={{ position: "fixed", left: drag.x - ((ghost.box[2] + 8) * pxPerUnit) / 2, top: drag.y - ((ghost.box[3] + 8) * pxPerUnit) / 2, pointerEvents: "none", zIndex: 9999, overflow: "visible", filter: "drop-shadow(0 6px 6px rgba(0,0,0,.35))" }}
+          >
+            <PieceShape k={ghost.key} />
+          </svg>,
+          document.body
+        )}
+    </>
+  );
+}

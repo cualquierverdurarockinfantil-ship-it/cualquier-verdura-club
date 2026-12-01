@@ -121,8 +121,8 @@ export const FIESTAS_ORNAMENTS = [
 export const FIESTAS_GAMES = [
   {
     id: "f-arbolito",
-    title: "Armá el Arbolito",
-    description: "Llená el pino de verduras, chicos y adornos: ¡gana el que más stickers ponga! Tienen que tocar el árbol y no pueden pisarse. Tenés 1 minuto y medio.",
+    title: "Armá tu Arbolito",
+    description: "Armá el árbol pieza por pieza, decoralo con adornos, regalos y hasta fotos de tu familia, y descargá tu postal de Felices fiestas. Sin apuro y sin puntaje.",
     icon: "🎄",
     color: "#16a34a",
     available: true,

@@ -6,6 +6,7 @@ import CampaignBanner from "./CampaignBanner";
 import ShowBanner from "./ShowBanner";
 import HalloweenLayer from "./halloween/HalloweenLayer";
 import FiestasPageDecor from "./fiestas/FiestasPageDecor";
+import FiestasIntro from "./fiestas/FiestasIntro";
 import FiestasLayer from "./fiestas/FiestasLayer";
 import { Pino } from "./fiestas/FiestasArt";
 import { Cat } from "./halloween/HalloweenArt";
@@ -65,6 +66,7 @@ export default function Layout() {
         <PlayChoiceModal />
         {halloween && <HalloweenLayer />}
         {fiestas && <FiestasLayer isHome={isHome} />}
+        {fiestas && <FiestasIntro />}
       </div>
     </MusicPlayerProvider>
   );
