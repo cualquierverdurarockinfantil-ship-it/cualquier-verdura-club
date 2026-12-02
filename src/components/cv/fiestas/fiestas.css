@@ -190,3 +190,7 @@
 .theme-fiestas main .min-h-screen.bg-white {
   background: transparent;
 }
+
+/* filas que se deslizan arrastrando, sin barras */
+.fi-noscroll { scrollbar-width: none; -ms-overflow-style: none; }
+.fi-noscroll::-webkit-scrollbar { display: none; }

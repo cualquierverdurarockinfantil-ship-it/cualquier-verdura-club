@@ -2,12 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { FIESTAS_VEG, FIESTAS_KIDS } from "@/lib/fiestas";
-import { W, H, TIERS, PIECES, SLOTS, PieceShape, BACKGROUNDS, BULB_COLORS, lightPoints, STAR_DOTS, inTree } from "./treeGeometry";
+import { renderToStaticMarkup } from "react-dom/server";
+import { W, H, TIERS, PIECES, BUILD_TABS, TreeParts, TierShape, PieceShape, BACKGROUNDS, BULB_COLORS, lightPoints, STAR_DOTS, inTree } from "./treeGeometry";
 
 /**
  * ARMÁ TU ARBOLITO (taller, sin tiempo ni puntaje)
- * 1) Armalo: arrastrá las piezas (maceta, tronco, tres pisos y la punta) a su lugar.
- * 2) Decorá: adornos, regalos, stickers del Club y hasta fotos propias (se quedan en el aparato, no se suben a ningún lado).
+ * 1) Armalo: arrastrá las piezas (maceta, tronco, tres pisos con el color y la forma que quieras). Sin adornos: eso viene después.
+ * 2) Decorá: adornos, regalos, stickers del Club y hasta fotos propias (se quedan en el celular, no se suben a ningún lado).
  * 3) Postal: descargá una imagen de "¡Felices fiestas!" con tu arbolito.
  */
 
@@ -190,82 +191,20 @@ async function buildPostal({ built, items, lights, bg }) {
     g.fill();
     g.stroke();
   }
-  // árbol armado
-  const parts = ["trunk", "t3", "t2", "t1"];
-  const trunk = built.trunk && true;
-  if (trunk) {
-    g.fillStyle = "#92400e";
-    g.fillRect(188, 420, 24, 40);
-    g.strokeRect(188, 420, 24, 40);
-  }
-  [...TIERS].reverse().forEach((t) => {
-    if (!built[t.key]) return;
-    const p = new Path2D(t.d);
-    g.fillStyle = t.fill;
-    g.fill(p);
-    g.stroke(p);
-  });
-  void parts;
-  if (built.pot === "pot-roja") {
-    const p = new Path2D("M152 452 H248 L236 496 H164 Z");
-    g.fillStyle = "#dc2626";
-    g.fill(p);
-    g.stroke(p);
-    g.strokeStyle = "#facc15";
-    g.lineWidth = 5;
-    g.beginPath();
-    g.moveTo(154, 462);
-    g.lineTo(246, 462);
-    g.stroke();
-    g.strokeStyle = "#1a1a1a";
-    g.lineWidth = 3.4;
-  } else if (built.pot === "pot-madera") {
-    g.fillStyle = "#b45309";
-    g.beginPath();
-    g.roundRect(150, 452, 100, 44, 3);
-    g.fill();
-    g.stroke();
-    g.strokeStyle = "#78350f";
-    g.lineWidth = 2.4;
-    g.beginPath();
-    g.moveTo(150, 466);
-    g.lineTo(250, 466);
-    g.moveTo(150, 481);
-    g.lineTo(250, 481);
-    g.moveTo(200, 452);
-    g.lineTo(200, 496);
-    g.stroke();
-    g.strokeStyle = "#1a1a1a";
-    g.lineWidth = 3.4;
-  }
-  if (built.top === "top-star") {
-    const pts = [];
-    for (let i = 0; i < 10; i++) {
-      const r = i % 2 === 0 ? 22 : 9;
-      const a = -Math.PI / 2 + (i * Math.PI) / 5;
-      pts.push([200 + r * Math.cos(a), 44 + r * Math.sin(a)]);
-    }
-    g.fillStyle = "#facc15";
-    g.beginPath();
-    pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
-    g.closePath();
-    g.fill();
-    g.stroke();
-  } else if (built.top === "top-lazo") {
-    g.fillStyle = "#dc2626";
-    [-1, 1].forEach((d) => {
-      g.beginPath();
-      g.moveTo(200, 46);
-      g.bezierCurveTo(200 + d * 20, 22, 200 + d * 40, 26, 200 + d * 36, 44);
-      g.bezierCurveTo(200 + d * 34, 60, 200 + d * 12, 56, 200, 46);
-      g.fill();
-      g.stroke();
+  // árbol armado (el mismo dibujo SVG del taller)
+  try {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 3}" height="${H * 3}">${renderToStaticMarkup(<TreeParts built={built} />)}</svg>`;
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    const img = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = rej;
+      im.src = url;
     });
-    g.fillStyle = "#facc15";
-    g.beginPath();
-    g.arc(200, 46, 8, 0, Math.PI * 2);
-    g.fill();
-    g.stroke();
+    g.drawImage(img, 0, 0, W, H);
+    URL.revokeObjectURL(url);
+  } catch {
+    /* sin árbol: no debería pasar */
   }
   if (lights) {
     lightPoints().forEach((p) => drawBulb(g, p.x, p.y, p.c, true));
@@ -504,6 +443,59 @@ function CropModal({ img, onCancel, onDone }) {
   );
 }
 
+/** fila que se desliza arrastrando los stickers (sin barras). onDragOut: arrastrar hacia arriba/abajo saca la pieza. */
+function Strip({ children, onDragOut, height, className = "", style }) {
+  const ref = useRef(null);
+  const st = useRef(null);
+  const moved = useRef(false);
+  const down = (e) => {
+    const t = e.target.closest?.("[data-k]");
+    st.current = { x: e.clientX, y: e.clientY, sl: ref.current.scrollLeft, k: t?.dataset.k, mode: null, id: e.pointerId, type: e.pointerType };
+    moved.current = false;
+  };
+  const move = (e) => {
+    const s = st.current;
+    if (!s || s.id !== e.pointerId) return;
+    const dx = e.clientX - s.x;
+    const dy = e.clientY - s.y;
+    if (!s.mode) {
+      if (Math.hypot(dx, dy) < 7) return;
+      if (onDragOut && s.k && Math.abs(dy) > Math.abs(dx)) {
+        st.current = null;
+        onDragOut(e, s.k);
+        return;
+      }
+      s.mode = "scroll";
+      moved.current = true;
+      if (s.type !== "touch") ref.current.setPointerCapture?.(e.pointerId);
+    }
+    if (s.type !== "touch") ref.current.scrollLeft = s.sl - dx;
+  };
+  const up = () => {
+    st.current = null;
+    setTimeout(() => (moved.current = false), 0);
+  };
+  return (
+    <div
+      ref={ref}
+      className={`fi-noscroll flex items-center gap-2 ${className}`}
+      onPointerDown={down}
+      onPointerMove={move}
+      onPointerUp={up}
+      onPointerCancel={up}
+      onClickCapture={(e) => {
+        if (moved.current) {
+          e.stopPropagation();
+          e.preventDefault();
+        }
+      }}
+      style={{ height, overflowX: "auto", overflowY: "hidden", touchAction: "pan-x", userSelect: "none", WebkitUserSelect: "none", ...style }}
+    >
+      {children}
+    </div>
+  );
+}
+
 /* ---------------- el taller ---------------- */
 export default function ArmaTuArbol() {
   const [phase, setPhase] = useState("intro"); // intro | work
@@ -519,7 +511,7 @@ export default function ArmaTuArbol() {
   const [drag, setDrag] = useState(null);
   const [postal, setPostal] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [justBuilt, setJustBuilt] = useState(false);
+  const [buildTab, setBuildTab] = useState("pot");
 
   const areaRef = useRef(null);
   const svgRef = useRef(null);
@@ -532,7 +524,7 @@ export default function ArmaTuArbol() {
   builtRef.current = built;
 
   const bg = BACKGROUNDS.find((b) => b.id === bgId) || BACKGROUNDS[0];
-  const complete = SLOTS.every((s) => built[s]);
+  const complete = !!(built.pot && built.trunk && ["t3", "t2", "t1"].every((t) => built.tiers?.[t]));
 
   useEffect(() => {
     if (phase !== "work") return undefined;
@@ -553,17 +545,6 @@ export default function ArmaTuArbol() {
       document.body.style.overflow = prev;
     };
   }, [phase]);
-
-  // cuando está todo armado, pasamos a decorar
-  useEffect(() => {
-    if (step !== "build" || !complete) return undefined;
-    setJustBuilt(true);
-    const t = setTimeout(() => {
-      setStep("decor");
-      setJustBuilt(false);
-    }, 1700);
-    return () => clearTimeout(t);
-  }, [complete, step]);
 
   const toUnits = useCallback((clientX, clientY) => {
     const r = svgRef.current?.getBoundingClientRect();
@@ -593,8 +574,15 @@ export default function ArmaTuArbol() {
       const u = toUnits(e.clientX, e.clientY);
       const piece = PIECES.find((p) => p.key === d.key);
       if (!u || !piece) return;
+      if (piece.slot === "tier") {
+        const [x, y] = u;
+        if (Math.abs(x - 200) > 150 || y < 40 || y > 450) return;
+        const t = y < 165 ? "t1" : y < 265 ? "t2" : "t3";
+        setBuilt((b) => ({ ...b, tiers: { ...(b.tiers || {}), [t]: { color: "medio", style: "onda", ...(b.tiers?.[t] || {}), [piece.kind]: piece.value } } }));
+        return;
+      }
       const dist = Math.hypot(u[0] - piece.c[0], u[1] - piece.c[1]);
-      if (dist <= 75 && !builtRef.current[piece.slot]) setBuilt((b) => ({ ...b, [piece.slot]: piece.key }));
+      if (dist <= 80) setBuilt((b) => ({ ...b, [piece.slot]: piece.key }));
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
@@ -703,8 +691,7 @@ export default function ArmaTuArbol() {
   const stageH = stageW * (H / W);
   const pxPerUnit = stageW / W;
   const bulbs = lightPoints();
-  const placedPieces = SLOTS.map((s) => built[s]).filter(Boolean);
-  const trayPieces = PIECES.filter((p) => !built[p.slot]);
+  const trayPieces = PIECES.filter((p) => p.group === buildTab);
   const curTab = TABS.find((t) => t.id === tab);
   const btn = { border: "3px solid #1a1a1a", background: "#fff", borderRadius: 999, padding: "4px 12px", boxShadow: "2px 2px 0 #1a1a1a" };
 
@@ -766,24 +753,29 @@ export default function ArmaTuArbol() {
             {bg.rug && <ellipse cx="200" cy="486" rx="120" ry="14" fill={bg.rug} stroke="#1a1a1a" strokeWidth="3.4" />}
 
             {/* casilleros vacíos (solo mientras se arma) */}
-            {step === "build" &&
-              SLOTS.filter((s) => !built[s]).map((s) => {
-                const key = s === "pot" ? "pot-roja" : s === "top" ? "top-star" : s;
-                return (
-                  <g key={s} opacity=".9">
-                    <PieceShape k={key} ghost />
-                  </g>
-                );
-              })}
+            {step === "build" && (
+              <g opacity=".9">
+                {!built.pot && <PieceShape k="pot-roja" ghost />}
+                {!built.trunk && <PieceShape k="trunk" ghost />}
+                {["t3", "t2", "t1"].filter((t) => !built.tiers?.[t]).map((t) => <PieceShape key={t} k={t} ghost />)}
+              </g>
+            )}
 
             {/* piezas ya puestas (tocá una para sacarla mientras armás) */}
-            {["trunk", "t3", "t2", "t1", "pot", "top"].map((s) =>
-              built[s] ? (
+            {[
+              built.trunk && { id: `trunk-${built.trunk}`, rm: (n) => delete n.trunk, el: <PieceShape k={built.trunk} /> },
+              ...["t3", "t2", "t1"].map(
+                (t) => built.tiers?.[t] && { id: `${t}-${built.tiers[t].color}-${built.tiers[t].style}`, rm: (n) => { n.tiers = { ...n.tiers }; delete n.tiers[t]; }, el: <TierShape tier={t} color={built.tiers[t].color} style={built.tiers[t].style} /> }
+              ),
+              built.pot && { id: `pot-${built.pot}`, rm: (n) => delete n.pot, el: <PieceShape k={built.pot} /> },
+            ]
+              .filter(Boolean)
+              .map((p) => (
                 <motion.g
-                  key={built[s]}
-                  initial={{ scale: 0.7, opacity: 0.4 }}
+                  key={p.id}
+                  initial={{ scale: 0.85, opacity: 0.5 }}
                   animate={{ scale: 1, opacity: 1 }}
-                  transition={{ type: "spring", stiffness: 380, damping: 14 }}
+                  transition={{ type: "spring", stiffness: 380, damping: 16 }}
                   style={{ transformBox: "fill-box", transformOrigin: "center", cursor: step === "build" ? "pointer" : "default" }}
                   onPointerDown={
                     step === "build"
@@ -791,17 +783,16 @@ export default function ArmaTuArbol() {
                           e.stopPropagation();
                           setBuilt((b) => {
                             const n = { ...b };
-                            delete n[s];
+                            p.rm(n);
                             return n;
                           });
                         }
                       : undefined
                   }
                 >
-                  <PieceShape k={built[s]} />
+                  {p.el}
                 </motion.g>
-              ) : null
-            )}
+              ))}
 
             {/* luces */}
             {lights &&
@@ -824,50 +815,56 @@ export default function ArmaTuArbol() {
             ))}
           </svg>
 
-          {step === "build" && !justBuilt && (
+          {step === "build" && (
             <div className="absolute inset-x-0 top-2 text-center pointer-events-none">
-              <span className="font-bangers tracking-wide text-base px-3 py-1 rounded-full" style={{ background: "#fffbeb", border: "2px solid #1a1a1a" }}>
-                Arrastrá cada pieza a su lugar punteado
+              <span className="font-bangers tracking-wide text-sm px-3 py-1 rounded-full" style={{ background: "#fffbeb", border: "2px solid #1a1a1a" }}>
+                {complete ? "¡Quedó armado! Podés cambiar lo que quieras" : "Arrastrá piezas al árbol: maceta, tronco y 3 pisos"}
               </span>
             </div>
           )}
-          <AnimatePresence>
-            {justBuilt && (
-              <motion.div className="absolute inset-0 flex items-center justify-center pointer-events-none" initial={{ scale: 0.6, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 0 }}>
-                <span className="font-bangers text-3xl tracking-wider px-5 py-2 rounded-2xl" style={{ background: "#fffbeb", border: "3px solid #1a1a1a", color: "#16a34a" }}>
-                  ¡Quedó armado! 🎄
-                </span>
-              </motion.div>
-            )}
-          </AnimatePresence>
         </div>
       </div>
 
       {/* bandeja */}
       <div className="shrink-0 px-3 pb-3 pt-2">
         {step === "build" ? (
-          <div className="flex flex-wrap justify-center gap-2 items-end" style={{ minHeight: 84 }}>
-            {trayPieces.length === 0 && <p className="font-bangers text-xl text-cv-green">¡Todo en su lugar!</p>}
-            {trayPieces.map((p) => {
-              const [bx, by, bw, bh] = p.box;
-              const sc = Math.min(1, 70 / Math.max(bw, bh));
-              return (
-                <div
-                  key={p.key}
-                  onPointerDown={(e) => pieceDown(e, p.key)}
-                  style={{ touchAction: "none", cursor: "grab", width: bw * sc + 8, height: bh * sc + 8, opacity: drag?.key === p.key ? 0.3 : 1 }}
-                  aria-label={p.label}
-                >
-                  <svg viewBox={`${bx - 4} ${by - 4} ${bw + 8} ${bh + 8}`} width={bw * sc + 8} height={bh * sc + 8} style={{ pointerEvents: "none", overflow: "visible" }}>
-                    <PieceShape k={p.key} />
-                  </svg>
-                </div>
-              );
-            })}
-          </div>
+          <>
+            <Strip className="mb-2 justify-center" height={34}>
+              {BUILD_TABS.map((t) => (
+                <button key={t.id} onClick={() => setBuildTab(t.id)} className="font-bangers tracking-wide shrink-0 rounded-full" style={{ border: "2px solid #1a1a1a", padding: "2px 12px", background: buildTab === t.id ? "#bbf7d0" : "#fff" }}>
+                  {t.label}
+                </button>
+              ))}
+            </Strip>
+            <Strip height={84} onDragOut={(e, k) => pieceDown(e, k)} className="px-1">
+              {trayPieces.map((p) => {
+                const [bx, by, bw, bh] = p.box;
+                const tb = p.kind ? [66, 212, 268, 236] : [bx, by, bw, bh];
+                const sc = Math.min(1, 74 / Math.max(tb[2], tb[3]));
+                return (
+                  <div key={p.key} data-k={p.key} className="shrink-0" style={{ touchAction: "pan-x", cursor: "grab", width: tb[2] * sc + 8, height: tb[3] * sc + 8, opacity: drag?.key === p.key ? 0.3 : 1 }} aria-label={p.label}>
+                    <svg viewBox={`${tb[0] - 4} ${tb[1] - 4} ${tb[2] + 8} ${tb[3] + 8}`} width={tb[2] * sc + 8} height={tb[3] * sc + 8} style={{ pointerEvents: "none", overflow: "visible" }}>
+                      <PieceShape k={p.key} />
+                    </svg>
+                  </div>
+                );
+              })}
+            </Strip>
+            <p className="font-fredoka text-xs text-gray-600 text-center mt-1">Deslizá para ver más · arrastrá hacia el árbol · los colores y formas van en cualquier piso</p>
+            <div className="flex justify-center mt-2">
+              <button
+                onClick={() => setStep("decor")}
+                disabled={!complete}
+                className="btn-cv-primary text-lg px-6 py-2"
+                style={{ opacity: complete ? 1 : 0.4 }}
+              >
+                🎨 ¡Listo, a decorar!
+              </button>
+            </div>
+          </>
         ) : (
           <>
-            <div className="flex gap-1 mb-2 overflow-x-auto">
+            <Strip className="mb-2 justify-center" height={34}>
               {[...TABS, { id: "fotos", label: "📷 Mis fotos" }].map((t) => (
                 <button
                   key={t.id}
@@ -878,8 +875,8 @@ export default function ArmaTuArbol() {
                   {t.label}
                 </button>
               ))}
-            </div>
-            <div className="flex gap-2 overflow-x-auto pb-1" style={{ height: 66 }}>
+            </Strip>
+            <Strip height={66}>
               {tab === "fotos" ? (
                 <>
                   <button onClick={() => fileRef.current?.click()} className="shrink-0 font-bangers tracking-wide rounded-2xl px-3" style={{ border: "3px dashed #6b7280", background: "#fff", width: 120 }}>
@@ -887,20 +884,20 @@ export default function ArmaTuArbol() {
                   </button>
                   <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
                   {photos.map((p) => (
-                    <button key={p.id} onClick={() => addItem({ src: p.src, size: 58, spawn: "free" })} className="shrink-0" style={{ width: 62, height: 62 }}>
+                    <button key={p.id} onClick={() => addItem({ src: p.src, size: 58, spawn: "free" })} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }}>
                       <img src={p.src} alt="Mi foto" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                     </button>
                   ))}
-                  {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center">Tus fotos se quedan solo en tu celular: nosotros no las guardamos ni las vemos.</p>}
+                  {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center shrink-0" style={{ maxWidth: 220 }}>Tus fotos se quedan solo en tu celular: nosotros no las guardamos ni las vemos.</p>}
                 </>
               ) : (
                 curTab.items.map((it) => (
-                  <button key={it.id} onClick={() => addItem(it)} className="shrink-0" style={{ width: 62, height: 62 }} aria-label={it.id}>
+                  <button key={it.id} onClick={() => addItem(it)} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }} aria-label={it.id}>
                     <img src={it.src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                   </button>
                 ))
               )}
-            </div>
+            </Strip>
 
             <div className="flex flex-wrap items-center justify-center gap-2 mt-2 font-bangers tracking-wide" style={{ minHeight: 40 }}>
               {sel ? (
