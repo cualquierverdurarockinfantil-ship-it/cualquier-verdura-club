@@ -112,7 +112,6 @@ export const FIESTAS_ORNAMENTS = [
   "regalo",
   "campana",
   "pan-dulce",
-  "copa",
   "vela",
 ].map((id) => ({ id, src: `/assets/fiestas/orn/${id}.svg` }));
 

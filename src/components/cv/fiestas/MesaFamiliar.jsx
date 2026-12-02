@@ -102,9 +102,9 @@ function Mesa() {
       </g>
       {/* pan dulce al medio */}
       <image href="/assets/fiestas/orn/pan-dulce.svg" x="184" y="-22" width="32" height="32" />
-      {/* copas y velas */}
+      {/* arbolitos y velas */}
       {[96, 296].map((x) => (
-        <image key={x} href="/assets/fiestas/orn/copa.svg" x={x - 12} y="-8" width="24" height="24" />
+        <image key={x} href="/assets/fiestas/orn/arbolito-nieve.svg" x={x - 12} y="-8" width="24" height="24" />
       ))}
       {[232, 322].map((x) => (
         <image key={x} href="/assets/fiestas/orn/vela.svg" x={x - 11} y="-6" width="22" height="22" />

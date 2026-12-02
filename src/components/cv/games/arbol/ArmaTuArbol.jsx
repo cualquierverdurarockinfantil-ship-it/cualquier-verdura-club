@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { FIESTAS_VEG, FIESTAS_KIDS } from "@/lib/fiestas";
 import { renderToStaticMarkup } from "react-dom/server";
-import { W, H, TIERS, PIECES, BUILD_TABS, TreeParts, TierShape, PieceShape, BACKGROUNDS, BULB_COLORS, lightPoints, STAR_DOTS, inTree } from "./treeGeometry";
+import { W, H, TIERS, PIECES, BUILD_TABS, TreeParts, TierShape, PieceShape, BACKGROUNDS, BULB_COLORS, LIGHT_SETS, LIGHT_AMOUNTS, lightPoints, STAR_DOTS, inTree } from "./treeGeometry";
 
 /**
  * ARMÁ TU ARBOLITO (taller, sin tiempo ni puntaje)
@@ -17,12 +17,21 @@ const TABS = [
   {
     id: "adornos",
     label: "Adornos",
-    items: ["esfera-roja", "esfera-dorada", "esfera-celeste", "estrella", "campana", "baston", "lazo", "galleta"].map((n) => ({
+    items: ["esfera-roja", "esfera-dorada", "esfera-celeste", "esfera-violeta", "esfera-verde", "esfera-plata", "esfera-rosa", "cascabel", "estrella", "estrella-chica", "campana", "baston", "caramelo", "lazo", "galleta", "pinia", "acebo"].map((n) => ({
       id: n,
       src: `${O}${n}.svg`,
-      size: n.startsWith("esfera") ? 38 : 44,
+      size: n.startsWith("esfera") || n === "cascabel" ? 38 : 44,
       spawn: "tree",
     })),
+  },
+  {
+    id: "nieve",
+    label: "Nieve y luces",
+    items: [
+      ...["copo", "copo2"].map((n) => ({ id: n, src: `${O}${n}.svg`, size: 40, spawn: "free" })),
+      ...["guirnalda-roja", "guirnalda-dorada", "guirnalda-nieve", "luces-colores", "luces-calidas"].map((n) => ({ id: n, src: `${O}${n}.svg`, size: 120, spawn: "tree" })),
+      ...["arbolito-nieve", "muneco-nieve", "luna-fiestas"].map((n) => ({ id: n, src: `${O}${n}.svg`, size: 60, spawn: "free" })),
+    ],
   },
   {
     id: "regalos",
@@ -32,7 +41,11 @@ const TABS = [
       { id: "regalo-azul", src: `${O}regalo-azul.svg`, size: 54, spawn: "floor" },
       { id: "regalo-dorado", src: `${O}regalo-dorado.svg`, size: 54, spawn: "floor" },
       { id: "pan-dulce", src: `${O}pan-dulce.svg`, size: 52, spawn: "floor" },
-      { id: "copa", src: `${O}copa.svg`, size: 46, spawn: "floor" },
+      { id: "gorro", src: `${O}gorro.svg`, size: 50, spawn: "free" },
+      { id: "media", src: `${O}media.svg`, size: 50, spawn: "free" },
+      { id: "taza", src: `${O}taza.svg`, size: 46, spawn: "floor" },
+      { id: "bufanda", src: `${O}bufanda.svg`, size: 54, spawn: "free" },
+      { id: "corona", src: `${O}corona.svg`, size: 60, spawn: "free" },
       { id: "vela", src: `${O}vela.svg`, size: 46, spawn: "floor" },
       { id: "reno", src: `${O}reno.svg`, size: 70, spawn: "free" },
       { id: "trineo", src: `${O}trineo.svg`, size: 96, spawn: "free" },
@@ -207,7 +220,7 @@ async function buildPostal({ built, items, lights, bg }) {
     /* sin árbol: no debería pasar */
   }
   if (lights) {
-    lightPoints().forEach((p) => drawBulb(g, p.x, p.y, p.c, true));
+    lightPoints(lights.set, lights.amount).forEach((p) => drawBulb(g, p.x, p.y, p.c, true));
   }
   // adornos, regalos y stickers puestos
   const srcs = [...new Set(items.map((i) => i.src))];
@@ -505,7 +518,9 @@ export default function ArmaTuArbol() {
   const [items, setItems] = useState([]); // {uid, src, x, y, s, rot}
   const [selected, setSelected] = useState(null);
   const [tab, setTab] = useState("adornos");
-  const [lights, setLights] = useState(true);
+  const [lightMode, setLightMode] = useState(1); // 0 apagadas, 1.. = LIGHT_SETS
+  const [lightAmt, setLightAmt] = useState(0);
+  const lights = lightMode ? { set: LIGHT_SETS[lightMode - 1].id, amount: lightAmt } : null;
   const [bgId, setBgId] = useState("noche");
   const [photos, setPhotos] = useState([]);
   const [cropImg, setCropImg] = useState(null);
@@ -708,7 +723,7 @@ export default function ArmaTuArbol() {
   const stageW = Math.max(120, Math.min(area.w, area.h * (W / H), 460));
   const stageH = stageW * (H / W);
   const pxPerUnit = stageW / W;
-  const bulbs = lightPoints();
+  const bulbs = lights ? lightPoints(lights.set, lights.amount) : [];
   const trayPieces = PIECES.filter((p) => p.group === buildTab);
   const curTab = TABS.find((t) => t.id === tab);
   const btn = { border: "3px solid #1a1a1a", background: "#fff", borderRadius: 999, padding: "4px 12px", boxShadow: "2px 2px 0 #1a1a1a" };
@@ -933,7 +948,8 @@ export default function ArmaTuArbol() {
               )}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 mt-2 font-bangers tracking-wide">
-              <button style={{ ...btn, background: lights ? "#fef08a" : "#fff" }} onClick={() => setLights((l) => !l)}>💡 Luces</button>
+              <button style={{ ...btn, background: lights ? "#fef08a" : "#fff" }} onClick={() => setLightMode((m) => (m + 1) % (LIGHT_SETS.length + 1))}>💡 {lights ? LIGHT_SETS[lightMode - 1].label : "Sin luces"}</button>
+              {lights && <button style={btn} onClick={() => setLightAmt((a) => (a + 1) % LIGHT_AMOUNTS.length)}>✨ {LIGHT_AMOUNTS[lightAmt]}</button>}
               <button style={btn} onClick={() => setBgId(BACKGROUNDS[(BACKGROUNDS.findIndex((b) => b.id === bgId) + 1) % BACKGROUNDS.length].id)}>🖼️ {bg.label}</button>
               <button style={{ ...btn, background: "#f9a8d4" }} onClick={makePostal} disabled={busy}>{busy ? "Armando…" : "📸 Postal"}</button>
             </div>

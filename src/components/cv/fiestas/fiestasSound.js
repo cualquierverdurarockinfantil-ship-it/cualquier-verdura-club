@@ -1,7 +1,7 @@
 /**
- * Sonido de la apertura de Fiestas, generado en el momento (sin archivos de audio):
- * cascabeles de trineo + el estribillo de "Jingle Bells" (de 1857, dominio público) tocado con campanitas (glockenspiel):
- * cada nota suma varios parciales "metálicos" que se apagan a distinta velocidad, con un poco de reverb y de variación humana.
+ * Sonido de la apertura de Fiestas, generado en el momento (sin archivos de audio), versión rockera:
+ * el estribillo de "Jingle Bells" (de 1857, dominio público) tocado por una guitarra distorsionada con eco,
+ * con guitarra rítmica de acordes de quinta (power chords) "apagados", bajo y batería (bombo, redoblante, hi-hat) y un platillo final.
  * Los navegadores no dejan sonar nada hasta que la persona toca la pantalla: por eso `unlock()` se llama en el primer toque.
  */
 const BPM = 160;
@@ -11,7 +11,20 @@ const MELODY = [
   [4, 1], [4, 1], [4, 2], [4, 1], [4, 1], [4, 2], [4, 1], [7, 1], [0, 1.5], [2, 0.5], [4, 4],
   [5, 1], [5, 1], [5, 1.5], [5, 0.5], [5, 1], [4, 1], [4, 1], [4, 0.5], [4, 0.5], [4, 1], [2, 1], [2, 1], [4, 1], [2, 2], [7, 2],
 ];
+// acorde (semitonos sobre Do) de cada compás de 4 pulsos
+const CHORDS = [0, 0, 0, 0, 5, 0, 7, 7];
+const LEVEL = 0.5;
 const hz = (n) => 261.63 * Math.pow(2, n / 12);
+
+function distCurve(k) {
+  const n = 2048;
+  const c = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i * 2) / n - 1;
+    c[i] = Math.tanh(x * k) * 0.9;
+  }
+  return c;
+}
 
 export function createIntroSound() {
   let ctx = null;
@@ -21,125 +34,210 @@ export function createIntroSound() {
   let muted = false;
   const Ctor = typeof window !== "undefined" ? window.AudioContext || window.webkitAudioContext : null;
 
-  let dry = null;
-  let reverb = null;
+  let leadBus = null;
+  let rhythmBus = null;
+  let drumBus = null;
+  let noiseBuf = null;
 
-  /** campanita: parciales inarmónicos (como una campana real) que se apagan más rápido cuanto más agudos */
-  function note(t, f, dur, vol) {
-    const partials = [
-      [1, 1, 1.0],
-      [2.756, 0.38, 0.55],
-      [5.404, 0.2, 0.3],
-      [8.933, 0.09, 0.16],
-    ];
-    const ring = Math.max(1.1, dur * 1.6);
-    partials.forEach(([ratio, amp, decay]) => {
-      const fr = f * ratio;
-      if (fr > 12000) return;
-      const o = ctx.createOscillator();
-      const g = ctx.createGain();
-      o.type = "sine";
-      o.frequency.value = fr;
-      o.detune.value = (Math.random() - 0.5) * 6;
-      g.gain.setValueAtTime(0.0001, t);
-      g.gain.exponentialRampToValueAtTime(vol * amp, t + 0.004); // golpecito rápido
-      g.gain.exponentialRampToValueAtTime(0.0001, t + ring * decay);
-      o.connect(g);
-      g.connect(dry);
-      g.connect(reverb);
-      o.start(t);
-      o.stop(t + ring * decay + 0.05);
-    });
-    // "tic" del martillito
-    const len = Math.floor(ctx.sampleRate * 0.03);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len);
-    const n = ctx.createBufferSource();
-    n.buffer = buf;
+  /** canal de guitarra: distorsión + recorte de graves y agudos (como un parlante de guitarra) + eco opcional */
+  function makeAmp(drive, lowCut, highCut, vol, echo) {
+    const input = ctx.createGain();
+    input.gain.value = drive;
+    const sh = ctx.createWaveShaper();
+    sh.curve = distCurve(3.2);
+    sh.oversample = "4x";
     const hp = ctx.createBiquadFilter();
     hp.type = "highpass";
-    hp.frequency.value = 3000;
-    const gn = ctx.createGain();
-    gn.gain.value = vol * 0.25;
-    n.connect(hp).connect(gn).connect(dry);
-    n.start(t);
-  }
-
-  /** reverb de salón chico: ruido que se apaga */
-  function makeReverb() {
-    const len = Math.floor(ctx.sampleRate * 1.8);
-    const buf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let c = 0; c < 2; c++) {
-      const d = buf.getChannelData(c);
-      for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.6);
+    hp.frequency.value = lowCut;
+    const pres = ctx.createBiquadFilter();
+    pres.type = "peaking";
+    pres.frequency.value = 1700;
+    pres.gain.value = 4;
+    pres.Q.value = 0.8;
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = highCut;
+    lp.Q.value = 0.6;
+    const out = ctx.createGain();
+    out.gain.value = vol;
+    input.connect(sh).connect(hp).connect(pres).connect(lp).connect(out).connect(master);
+    if (echo) {
+      const dl = ctx.createDelay(1);
+      dl.delayTime.value = BEAT * 0.75; // corchea con puntillo
+      const fb = ctx.createGain();
+      fb.gain.value = 0.3;
+      const dlp = ctx.createBiquadFilter();
+      dlp.type = "lowpass";
+      dlp.frequency.value = 2400;
+      const send = ctx.createGain();
+      send.gain.value = 0.35;
+      out.connect(send).connect(dl);
+      dl.connect(dlp).connect(fb).connect(dl);
+      dlp.connect(master);
     }
-    const conv = ctx.createConvolver();
-    conv.buffer = buf;
-    const wet = ctx.createGain();
-    wet.gain.value = 0.34;
-    conv.connect(wet).connect(master);
-    return conv;
+    return input;
   }
 
-  /** cascabeles de trineo: ruido agudo + un brillo metálico, en racimos cortitos */
-  function bell(t, vol) {
-    const len = Math.floor(ctx.sampleRate * 0.16);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.5);
+  /** una nota de guitarra (dos serruchos apenas desafinados) */
+  function guitar(bus, t, f, dur, vol, { bend = false, vibrato = false, cutoff = 0 } = {}) {
+    const g = ctx.createGain();
+    const rel = 0.06;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.006);
+    g.gain.setValueAtTime(vol * 0.8, t + Math.max(0.02, dur - rel));
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur + rel);
+    let dest = g;
+    if (cutoff) {
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = cutoff;
+      g.connect(lp);
+      dest = lp;
+    }
+    dest.connect(bus);
+    [-7, 6].forEach((det) => {
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.setValueAtTime(bend ? f * 0.94 : f, t);
+      if (bend) o.frequency.exponentialRampToValueAtTime(f, t + 0.05); // "levantada" de cuerda
+      o.detune.value = det;
+      if (vibrato && dur > 0.5) {
+        const lfo = ctx.createOscillator();
+        const lg = ctx.createGain();
+        lfo.frequency.value = 5.5;
+        lg.gain.setValueAtTime(0, t);
+        lg.gain.linearRampToValueAtTime(14, t + dur * 0.6); // vibrato que entra de a poco
+        lfo.connect(lg).connect(o.detune);
+        lfo.start(t);
+        lfo.stop(t + dur + rel + 0.05);
+      }
+      o.connect(g);
+      o.start(t);
+      o.stop(t + dur + rel + 0.05);
+    });
+  }
+
+  function powerChord(t, root, dur, vol, muted) {
+    [0, 7, 12].forEach((iv) => guitar(rhythmBus, t, hz(root + iv - 12), dur, vol * (iv === 12 ? 0.7 : 1), { cutoff: muted ? 1100 : 0 }));
+  }
+
+  function bass(t, root, dur, vol) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.value = 420;
+    o.type = "sawtooth";
+    o.frequency.value = hz(root - 24);
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(vol, t + 0.01);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(lp).connect(g).connect(drumBus);
+    o.start(t);
+    o.stop(t + dur + 0.05);
+  }
+
+  function noise(t, dur, type, freq, q, vol, bus) {
     const s = ctx.createBufferSource();
-    s.buffer = buf;
+    s.buffer = noiseBuf;
     const f = ctx.createBiquadFilter();
-    f.type = "bandpass";
-    f.frequency.value = 5200 + Math.random() * 2200;
-    f.Q.value = 3.5;
+    f.type = type;
+    f.frequency.value = freq;
+    f.Q.value = q;
     const g = ctx.createGain();
     g.gain.setValueAtTime(vol, t);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-    s.connect(f).connect(g);
-    g.connect(dry);
-    g.connect(reverb);
-    s.start(t);
-    // brillo metálico (varios cascabelitos afinados distinto)
-    [4180, 5230, 6310].forEach((fr, i) => {
-      const o = ctx.createOscillator();
-      const og = ctx.createGain();
-      o.type = "sine";
-      o.frequency.value = fr * (1 + (Math.random() - 0.5) * 0.02);
-      og.gain.setValueAtTime(vol * 0.22, t);
-      og.gain.exponentialRampToValueAtTime(0.0001, t + 0.12 + i * 0.03);
-      o.connect(og).connect(dry);
-      o.start(t);
-      o.stop(t + 0.3);
-    });
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f).connect(g).connect(bus);
+    s.start(t, Math.random() * 0.5);
+    s.stop(t + dur + 0.02);
+  }
+
+  function kick(t, vol) {
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "sine";
+    o.frequency.setValueAtTime(150, t);
+    o.frequency.exponentialRampToValueAtTime(45, t + 0.12);
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+    o.connect(g).connect(drumBus);
+    o.start(t);
+    o.stop(t + 0.25);
+    noise(t, 0.02, "highpass", 2500, 0.7, vol * 0.25, drumBus); // golpe del pedal
+  }
+
+  function snare(t, vol) {
+    noise(t, 0.17, "bandpass", 2200, 0.7, vol, drumBus);
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    o.type = "triangle";
+    o.frequency.setValueAtTime(220, t);
+    o.frequency.exponentialRampToValueAtTime(150, t + 0.08);
+    g.gain.setValueAtTime(vol * 0.6, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(g).connect(drumBus);
+    o.start(t);
+    o.stop(t + 0.15);
+  }
+
+  function hat(t, vol, open) {
+    noise(t, open ? 0.2 : 0.05, "highpass", 7000, 0.5, vol, drumBus);
+  }
+
+  function crash(t, vol) {
+    noise(t, 2.2, "highpass", 4500, 0.4, vol, drumBus);
   }
 
   function begin() {
     if (started || stopped || !ctx || ctx.state !== "running") return;
     started = true;
-    dry = ctx.createGain();
-    dry.gain.value = 1;
-    dry.connect(master);
-    reverb = makeReverb();
-    const t0 = ctx.currentTime + 0.1;
-    // cascabeles de fondo: corcheas con acentos
-    const total = MELODY.reduce((a, [, d]) => a + d, 0) * BEAT;
-    for (let i = 0; i * BEAT * 0.5 < total + 1; i++) bell(t0 + i * BEAT * 0.5, i % 2 === 0 ? 0.07 : 0.04);
-    // melodía (con un poquito de variación humana en el momento y la fuerza de cada nota)
-    let t = t0 + 0.4;
-    let beatPos = 0;
-    MELODY.forEach(([n, d], idx) => {
-      const jitter = (Math.random() - 0.5) * 0.014;
-      const accent = beatPos % 4 === 0 ? 1.15 : 1;
-      note(t + jitter, hz(n + 12), d * BEAT, 0.17 * accent * (0.92 + Math.random() * 0.16));
-      // campana grave acompañando: Do en el primer pulso del compás, Sol en el tercero
-      if (beatPos % 2 === 0 && idx >= 0) note(t, hz(beatPos % 4 === 0 ? -12 : -5), 1.4, 0.07);
+    const len = Math.floor(ctx.sampleRate * 2.6);
+    noiseBuf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const nd = noiseBuf.getChannelData(0);
+    for (let i = 0; i < len; i++) nd[i] = Math.random() * 2 - 1;
+
+    leadBus = makeAmp(22, 220, 3600, 0.2, true);
+    rhythmBus = makeAmp(30, 110, 2400, 0.16, false);
+    drumBus = ctx.createGain();
+    drumBus.gain.value = 0.9;
+    drumBus.connect(master);
+
+    const t0 = ctx.currentTime + 0.12;
+    const totalBeats = MELODY.reduce((a, [, d]) => a + d, 0);
+    // batería, bajo y guitarra rítmica, pulso por pulso
+    for (let b = 0; b < totalBeats; b++) {
+      const t = t0 + b * BEAT;
+      const bar = Math.floor(b / 4);
+      const chord = CHORDS[bar] ?? 0;
+      const inBar = b % 4;
+      if (inBar === 0 || inBar === 2) kick(t, 0.9);
+      if (inBar === 1 || inBar === 3) snare(t, 0.55);
+      hat(t, 0.1, false);
+      hat(t + BEAT / 2, 0.07, inBar === 3);
+      // guitarra rítmica: corcheas "apagadas" y un acorde abierto al comienzo del compás
+      if (inBar === 0) powerChord(t, chord + 12, BEAT * 1.6, 0.5, false);
+      else {
+        powerChord(t, chord + 12, 0.11, 0.42, true);
+      }
+      powerChord(t + BEAT / 2, chord + 12, 0.1, 0.34, true);
+      bass(t, chord, BEAT * 0.9, 0.5);
+      bass(t + BEAT / 2, chord, BEAT * 0.4, 0.3);
+    }
+    // melodía con la guitarra distorsionada (con un poquito de variación humana)
+    let t = t0;
+    MELODY.forEach(([n, d]) => {
+      const jitter = (Math.random() - 0.5) * 0.01;
+      guitar(leadBus, t + jitter, hz(n + 12), Math.max(0.12, d * BEAT * 0.92), 0.5 * (0.94 + Math.random() * 0.12), { bend: d >= 1, vibrato: true });
       t += d * BEAT;
-      beatPos += d;
     });
-    // acorde final
-    [0, 4, 7, 12].forEach((n, i) => note(t + i * 0.03, hz(n + 12), 2, 0.1));
+    // final: acorde, platillo y bombo
+    powerChord(t, 12, 1.8, 0.6, false);
+    powerChord(t + 0.01, 7, 1.8, 0.4, false);
+    guitar(leadBus, t, hz(24), 1.6, 0.45, { vibrato: true });
+    bass(t, 0, 2, 0.6);
+    kick(t, 1);
+    snare(t, 0.7);
+    crash(t, 0.45);
   }
 
   return {
@@ -149,8 +247,13 @@ export function createIntroSound() {
       try {
         ctx = new Ctor();
         master = ctx.createGain();
-        master.gain.value = muted ? 0 : 0.9;
-        master.connect(ctx.destination);
+        master.gain.value = muted ? 0 : LEVEL;
+        const comp = ctx.createDynamicsCompressor(); // limitador: que la distorsión no sature el parlante
+        comp.threshold.value = -14;
+        comp.ratio.value = 12;
+        comp.attack.value = 0.003;
+        comp.release.value = 0.15;
+        master.connect(comp).connect(ctx.destination);
         await ctx.resume().catch(() => {});
         begin();
       } catch {
@@ -170,7 +273,7 @@ export function createIntroSound() {
     isPlaying: () => started && !stopped,
     setMuted(m) {
       muted = m;
-      if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, ctx.currentTime, 0.05);
+      if (master) master.gain.setTargetAtTime(m ? 0 : LEVEL, ctx.currentTime, 0.05);
     },
     stop() {
       stopped = true;
