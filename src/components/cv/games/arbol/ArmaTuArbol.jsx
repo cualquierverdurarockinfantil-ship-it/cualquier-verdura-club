@@ -222,6 +222,7 @@ async function buildPostal({ built, items, lights, bg }) {
     g.save();
     g.translate(it.x, it.y);
     g.rotate((it.rot * Math.PI) / 180);
+    if (it.flip) g.scale(-1, 1);
     g.drawImage(im, -w / 2, -h / 2, w, h);
     g.restore();
   });
@@ -523,6 +524,18 @@ export default function ArmaTuArbol() {
   const builtRef = useRef({});
   builtRef.current = built;
 
+  const findSticker = (key) => {
+    const id = key.slice(3);
+    for (const t of TABS) {
+      const f = t.items.find((i) => i.id === id);
+      if (f) return f;
+    }
+    const p = photos.find((x) => x.id === id);
+    return p ? { id, src: p.src, size: 58, spawn: "free" } : null;
+  };
+  const findRef = useRef(findSticker);
+  findRef.current = findSticker;
+
   const bg = BACKGROUNDS.find((b) => b.id === bgId) || BACKGROUNDS[0];
   const complete = !!(built.pot && built.trunk && ["t3", "t2", "t1"].every((t) => built.tiers?.[t]));
 
@@ -572,6 +585,11 @@ export default function ArmaTuArbol() {
       setDrag(null);
       if (!d) return;
       const u = toUnits(e.clientX, e.clientY);
+      if (d.key.startsWith("st:")) {
+        const it = findRef.current(d.key);
+        if (u && it && u[0] > 0 && u[0] < W && u[1] > 0 && u[1] < H) addItem(it, [u[0], u[1]]);
+        return;
+      }
       const piece = PIECES.find((p) => p.key === d.key);
       if (!u || !piece) return;
       if (piece.slot === "tier") {
@@ -595,10 +613,10 @@ export default function ArmaTuArbol() {
   }, [drag === null, toUnits]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /* ----- decorar ----- */
-  const addItem = (it) => {
-    const [x, y] = spawnPoint(it.spawn);
+  const addItem = (it, at) => {
+    const [x, y] = at || spawnPoint(it.spawn);
     const uid = uidRef.current++;
-    setItems((a) => [...a, { uid, src: it.src, x, y, s: it.size, rot: 0 }]);
+    setItems((a) => [...a, { uid, src: it.src, x, y, s: it.size, rot: 0, flip: false }]);
     setSelected(uid);
   };
   const upd = (uid, fn) => setItems((a) => a.map((i) => (i.uid === uid ? { ...i, ...fn(i) } : i)));
@@ -635,7 +653,7 @@ export default function ArmaTuArbol() {
     setCropImg(null);
     const id = `foto-${uidRef.current++}`;
     setPhotos((p) => [...p, { id, src }]);
-    addItem({ src, size: 58, spawn: "free" });
+    setTab("fotos");
   };
 
   const makePostal = async () => {
@@ -808,7 +826,7 @@ export default function ArmaTuArbol() {
 
             {/* adornos y stickers */}
             {items.map((it) => (
-              <g key={it.uid} transform={`translate(${it.x} ${it.y}) rotate(${it.rot})`} onPointerDown={(e) => itemDown(e, it.uid)} style={{ cursor: "grab" }}>
+              <g key={it.uid} transform={`translate(${it.x} ${it.y}) rotate(${it.rot}) scale(${it.flip ? -1 : 1} 1)`} onPointerDown={(e) => itemDown(e, it.uid)} style={{ cursor: "grab" }}>
                 <image href={it.src} x={-it.s / 2} y={-it.s / 2} width={it.s} height={it.s} preserveAspectRatio="xMidYMid meet" draggable={false} />
                 {selected === it.uid && <rect x={-it.s / 2 - 3} y={-it.s / 2 - 3} width={it.s + 6} height={it.s + 6} rx="6" fill="none" stroke="#2563eb" strokeWidth="2.4" strokeDasharray="5 4" />}
               </g>
@@ -864,7 +882,7 @@ export default function ArmaTuArbol() {
           </>
         ) : (
           <>
-            <Strip className="mb-2 justify-center" height={34}>
+            <div className="flex flex-wrap justify-center gap-1 mb-2">
               {[...TABS, { id: "fotos", label: "📷 Mis fotos" }].map((t) => (
                 <button
                   key={t.id}
@@ -875,8 +893,8 @@ export default function ArmaTuArbol() {
                   {t.label}
                 </button>
               ))}
-            </Strip>
-            <Strip height={66}>
+            </div>
+            <Strip height={66} onDragOut={(e, k) => pieceDown(e, k)}>
               {tab === "fotos" ? (
                 <>
                   <button onClick={() => fileRef.current?.click()} className="shrink-0 font-bangers tracking-wide rounded-2xl px-3" style={{ border: "3px dashed #6b7280", background: "#fff", width: 120 }}>
@@ -884,15 +902,15 @@ export default function ArmaTuArbol() {
                   </button>
                   <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
                   {photos.map((p) => (
-                    <button key={p.id} onClick={() => addItem({ src: p.src, size: 58, spawn: "free" })} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }}>
+                    <button key={p.id} data-k={`st:${p.id}`} onClick={() => addItem({ src: p.src, size: 58, spawn: "free" })} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }}>
                       <img src={p.src} alt="Mi foto" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                     </button>
                   ))}
-                  {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center shrink-0" style={{ maxWidth: 220 }}>Tus fotos se quedan solo en tu celular: nosotros no las guardamos ni las vemos.</p>}
+                  {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center shrink-0" style={{ maxWidth: 220 }}>Subí una foto y queda acá como sticker; se queda solo en tu celular: nosotros no las guardamos ni las vemos.</p>}
                 </>
               ) : (
                 curTab.items.map((it) => (
-                  <button key={it.id} onClick={() => addItem(it)} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }} aria-label={it.id}>
+                  <button key={it.id} data-k={`st:${it.id}`} onClick={() => addItem(it)} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }} aria-label={it.id}>
                     <img src={it.src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
                   </button>
                 ))
@@ -905,11 +923,13 @@ export default function ArmaTuArbol() {
                   <button style={btn} onClick={() => upd(sel.uid, (i) => ({ s: Math.max(24, i.s - 8) }))}>➖</button>
                   <button style={btn} onClick={() => upd(sel.uid, (i) => ({ s: Math.min(180, i.s + 8) }))}>➕</button>
                   <button style={btn} onClick={() => upd(sel.uid, (i) => ({ rot: (i.rot + 20) % 360 }))}>↻</button>
+                  <button style={btn} onClick={() => upd(sel.uid, (i) => ({ flip: !i.flip }))}>⇋ Espejo</button>
                   <button style={btn} onClick={() => setItems((a) => [...a.filter((i) => i.uid !== sel.uid), sel])}>⬆️ Al frente</button>
+                  <button style={btn} onClick={() => setItems((a) => [sel, ...a.filter((i) => i.uid !== sel.uid)])}>⬇️ Al fondo</button>
                   <button style={{ ...btn, background: "#fecaca" }} onClick={() => { setItems((a) => a.filter((i) => i.uid !== sel.uid)); setSelected(null); }}>🗑️</button>
                 </>
               ) : (
-                <span className="font-fredoka text-sm text-gray-500">Tocá un sticker para agrandarlo, girarlo o sacarlo</span>
+                <span className="font-fredoka text-sm text-gray-500">Arrastrá un sticker al árbol · tocá uno puesto para girarlo, darlo vuelta o sacarlo</span>
               )}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-2 mt-2 font-bangers tracking-wide">
@@ -937,10 +957,16 @@ export default function ArmaTuArbol() {
     </div>
   );
 
-  const ghost = drag ? PIECES.find((p) => p.key === drag.key) : null;
+  const stk = drag && drag.key.startsWith("st:") ? findSticker(drag.key) : null;
+  const ghost = drag && !stk ? PIECES.find((p) => p.key === drag.key) : null;
   return (
     <>
       {createPortal(overlay, document.body)}
+      {stk &&
+        createPortal(
+          <img src={stk.src} alt="" style={{ position: "fixed", left: drag.x - (stk.size * pxPerUnit) / 2, top: drag.y - (stk.size * pxPerUnit) / 2, width: stk.size * pxPerUnit, height: stk.size * pxPerUnit, objectFit: "contain", pointerEvents: "none", zIndex: 9999, filter: "drop-shadow(0 6px 6px rgba(0,0,0,.35))" }} />,
+          document.body
+        )}
       {ghost &&
         createPortal(
           <svg
