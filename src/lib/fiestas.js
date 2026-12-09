@@ -141,7 +141,7 @@ export const FIESTAS_GAMES = [
     icon: "⭐",
     color: "#ca8a04",
     available: true,
-    from: "2027-01-02", // se habilita unos días antes de Reyes
+    // sin `from`: visible desde que arranca el tema (8/12)
   },
 ];
 
