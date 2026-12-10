@@ -159,9 +159,9 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     /* fuentes de respaldo */
   }
 
-  const k = 1.55;
+  const k = 1.85;
   const ox = (cw - W * k) / 2;
-  const oy = 222;
+  const oy = 118;
 
   const grad = g.createLinearGradient(0, 0, 0, ch);
   grad.addColorStop(0, bg.sky[0]);
@@ -185,6 +185,7 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     g.fill();
   }
 
+  // piso del escenario (detrás del cartel)
   g.save();
   g.translate(ox, oy);
   g.scale(k, k);
@@ -204,41 +205,6 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     g.fill();
     g.stroke();
   }
-  // árbol armado (el mismo dibujo SVG del taller)
-  try {
-    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 3}" height="${H * 3}">${renderToStaticMarkup(<TreeParts built={built} />)}</svg>`;
-    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
-    const img = await new Promise((res, rej) => {
-      const im = new Image();
-      im.onload = () => res(im);
-      im.onerror = rej;
-      im.src = url;
-    });
-    g.drawImage(img, 0, 0, W, H);
-    URL.revokeObjectURL(url);
-  } catch {
-    /* sin árbol: no debería pasar */
-  }
-  if (lights) {
-    lightPoints(lights.set, lights.amount).forEach((p) => drawBulb(g, p.x, p.y, p.c, true));
-  }
-  // adornos, regalos y stickers puestos
-  const srcs = [...new Set(items.map((i) => i.src))];
-  const imgs = {};
-  await Promise.all(srcs.map(async (s) => (imgs[s] = await loadImg(s))));
-  items.forEach((it) => {
-    const im = imgs[it.src];
-    if (!im) return;
-    const r = Math.min(it.s / im.width, it.s / im.height);
-    const w = im.width * r;
-    const h = im.height * r;
-    g.save();
-    g.translate(it.x, it.y);
-    g.rotate((it.rot * Math.PI) / 180);
-    if (it.flip) g.scale(-1, 1);
-    g.drawImage(im, -w / 2, -h / 2, w, h);
-    g.restore();
-  });
   g.restore();
 
   // cinta con el saludo
@@ -283,8 +249,8 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
   {
     const px = 70;
     const pw = cw - 140;
-    const py = 1016;
-    const ph = 272;
+    const py = 1052;
+    const ph = 240;
     // fondo con marco (como la cinta del título)
     g.save();
     g.fillStyle = "#7f1d1d";
@@ -304,10 +270,15 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     g.restore();
 
     // texto ladeado, todo en la misma línea, anclado a una esquina
-    const tilted = (text, x, y, angle, align, font, color) => {
+    const tilted = (text, x, y, angle, align, fontFn, color, maxW) => {
       g.save();
       g.textAlign = align;
-      g.font = font;
+      let fs = fontFn.max;
+      g.font = fontFn.f(fs);
+      while (g.measureText(text).width > maxW && fs > 36) {
+        fs -= 4;
+        g.font = fontFn.f(fs);
+      }
       g.lineJoin = "round";
       g.lineWidth = 11;
       g.strokeStyle = "#1a1a1a";
@@ -320,7 +291,7 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     };
     const msgText = msg || "Que la pasen en familia, con la mesa llena 🎄";
     // mensaje: lo más grande que entre en hasta 2 renglones
-    let size = 72;
+    let size = 66;
     let mlines = [];
     for (; size >= 40; size -= 4) {
       g.font = `${size}px Fredoka, Arial, sans-serif`;
@@ -329,7 +300,7 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
       let cur = "";
       words.forEach((w) => {
         const t = cur ? `${cur} ${w}` : w;
-        if (g.measureText(t).width > pw - 90 && cur) {
+        if (g.measureText(t).width > pw - 120 && cur) {
           mlines.push(cur);
           cur = w;
         } else cur = t;
@@ -344,15 +315,59 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     g.lineWidth = 8;
     g.strokeStyle = "rgba(0,0,0,.6)";
     g.fillStyle = "#fffbeb";
-    const mid = py + ph / 2 + 2;
+    const mid = py + 106;
     const y0 = mid - ((mlines.length - 1) * (size + 4)) / 2;
     mlines.forEach((ln, i) => {
       g.strokeText(ln, cw / 2, y0 + i * (size + 4));
       g.fillText(ln, cw / 2, y0 + i * (size + 4));
     });
-    if (to) tilted(to, px + 34, py + 22, -0.09, "left", "78px Bangers, Impact, sans-serif", "#facc15");
-    if (from) tilted(from, px + pw - 34, py + ph - 6, 0.06, "right", "64px Bangers, Impact, sans-serif", "#fecaca");
+    if (to) tilted(to, px + 34, py + 30, -0.09, "left", { max: 96, f: (n) => `${n}px Bangers, Impact, sans-serif` }, "#facc15", 470);
+    if (from) tilted(from, px + pw - 34, py + ph - 4, 0.04, "right", { max: 80, f: (n) => `${n}px Bangers, Impact, sans-serif` }, "#fecaca", 620);
   }
+
+  // el árbol y lo que le pusiste, siempre al frente de cartel y cinta
+  g.save();
+  g.translate(ox, oy);
+  g.scale(k, k);
+  g.lineJoin = "round";
+  g.lineWidth = 3.4;
+  g.strokeStyle = "#1a1a1a";
+  // árbol armado (el mismo dibujo SVG del taller)
+  try {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W * 3}" height="${H * 3}">${renderToStaticMarkup(<TreeParts built={built} />)}</svg>`;
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    const img = await new Promise((res, rej) => {
+      const im = new Image();
+      im.onload = () => res(im);
+      im.onerror = rej;
+      im.src = url;
+    });
+    g.drawImage(img, 0, 0, W, H);
+    URL.revokeObjectURL(url);
+  } catch {
+    /* sin árbol: no debería pasar */
+  }
+  if (lights) {
+    lightPoints(lights.set, lights.amount).forEach((p) => drawBulb(g, p.x, p.y, p.c, true));
+  }
+  // adornos, regalos y stickers puestos
+  const srcs = [...new Set(items.map((i) => i.src))];
+  const imgs = {};
+  await Promise.all(srcs.map(async (s) => (imgs[s] = await loadImg(s))));
+  items.forEach((it) => {
+    const im = imgs[it.src];
+    if (!im) return;
+    const r = Math.min(it.s / im.width, it.s / im.height);
+    const w = im.width * r;
+    const h = im.height * r;
+    g.save();
+    g.translate(it.x, it.y);
+    g.rotate((it.rot * Math.PI) / 180);
+    if (it.flip) g.scale(-1, 1);
+    g.drawImage(im, -w / 2, -h / 2, w, h);
+    g.restore();
+  });
+  g.restore();
 
   // marco navideño
   const band = 46;
