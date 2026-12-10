@@ -279,39 +279,67 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     g.restore();
   }
 
-  // textos: para quién, mensaje y de parte de quién
+  // textos: "para" en el margen izquierdo (ladeado), mensaje al centro, "de" abajo a la derecha (ladeado)
   {
-    const lines = [];
-    const addWrapped = (text, font, color, max) => {
+    // texto letra por letra, rotado, con la primera letra "caída" para darle movimiento
+    const tilted = (text, x, y, angle, align, font, color) => {
+      g.save();
+      g.textAlign = "left";
       g.font = font;
-      const words = text.split(/\s+/);
-      let cur = "";
-      const out = [];
-      words.forEach((w) => {
-        const t = cur ? `${cur} ${w}` : w;
-        if (g.measureText(t).width > cw - 150 && cur) {
-          out.push(cur);
-          cur = w;
-        } else cur = t;
+      g.lineJoin = "round";
+      g.lineWidth = 9;
+      g.strokeStyle = "rgba(0,0,0,.6)";
+      const first = [...text][0] || "";
+      const rest = text.slice(first.length);
+      const w1 = g.measureText(first).width;
+      const wr = g.measureText(rest).width;
+      g.translate(x, y);
+      g.rotate(angle);
+      const startX = align === "right" ? -(w1 + wr) : 0;
+      [false, true].forEach((fill) => {
+        // la primera letra va un poco caída y torcida; el resto se escribe junto (así respeta el espaciado de la tipografía)
+        g.save();
+        g.translate(startX, 16);
+        g.rotate(0.22);
+        if (fill) {
+          g.fillStyle = color;
+          g.fillText(first, 0, 0);
+        } else g.strokeText(first, 0, 0);
+        g.restore();
+        if (fill) {
+          g.fillStyle = color;
+          g.fillText(rest, startX + w1, 0);
+        } else g.strokeText(rest, startX + w1, 0);
       });
-      out.push(cur);
-      out.slice(0, max).forEach((ln) => lines.push({ ln, font, color }));
+      g.restore();
     };
-    if (to) addWrapped(to, "54px Bangers, Impact, sans-serif", "#facc15", 1);
-    addWrapped(msg || "Que la pasen en familia, con la mesa llena 🎄", "42px Fredoka, Arial, sans-serif", "#fffbeb", 2);
-    if (from) addWrapped(`De: ${from}`, "50px Bangers, Impact, sans-serif", "#fecaca", 1);
-    const lh = lines.length > 3 ? 48 : 56;
-    const top = 1090 + (200 - lines.length * lh) / 2 + lh * 0.78;
+    const msgText = msg || "Que la pasen en familia, con la mesa llena 🎄";
+    g.font = "42px Fredoka, Arial, sans-serif";
+    const words = msgText.split(/\s+/);
+    const mlines = [];
+    let cur = "";
+    words.forEach((w) => {
+      const t = cur ? `${cur} ${w}` : w;
+      if (g.measureText(t).width > cw - 200 && cur) {
+        mlines.push(cur);
+        cur = w;
+      } else cur = t;
+    });
+    mlines.push(cur);
+    const shown = mlines.slice(0, 2);
+    if (to) tilted(to, 96, 1128, -0.1, "left", "62px Bangers, Impact, sans-serif", "#facc15");
     g.textAlign = "center";
     g.lineJoin = "round";
     g.lineWidth = 7;
     g.strokeStyle = "rgba(0,0,0,.55)";
-    lines.forEach(({ ln, font, color }, i) => {
-      g.font = font;
-      g.fillStyle = color;
-      g.strokeText(ln, cw / 2, top + i * lh);
-      g.fillText(ln, cw / 2, top + i * lh);
+    g.font = "42px Fredoka, Arial, sans-serif";
+    g.fillStyle = "#fffbeb";
+    const my = shown.length === 2 ? 1168 : 1188;
+    shown.forEach((ln, i) => {
+      g.strokeText(ln, cw / 2, my + i * 46);
+      g.fillText(ln, cw / 2, my + i * 46);
     });
+    if (from) tilted(from, cw - 120, 1280, 0.05, "right", "54px Bangers, Impact, sans-serif", "#fecaca");
   }
 
   // marco navideño
@@ -1112,16 +1140,16 @@ export default function ArmaTuArbol() {
         <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 80, background: "rgba(0,0,0,.6)" }} onPointerDown={() => !busy && setAskPostal(false)}>
           <div className="w-full bg-white rounded-3xl p-5" style={{ maxWidth: 360, border: "4px solid #1a1a1a" }} onPointerDown={(e) => e.stopPropagation()}>
             <h3 className="font-bangers text-3xl tracking-wide text-cv-dark text-center mb-3">Tu postal</h3>
-            <label className="font-bangers tracking-wide text-gray-700">Nombre de la postal <span className="font-fredoka text-gray-500 text-sm">(para quién es)</span></label>
-            <input value={pName} onChange={(e) => setPName(e.target.value)} maxLength={40} placeholder="Ej: Para el abuelo" className="w-full rounded-xl px-3 py-2 mb-3 font-fredoka" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
+            <label className="font-bangers tracking-wide text-gray-700">Para</label>
+            <input value={pName} onChange={(e) => setPName(e.target.value)} maxLength={28} placeholder="Ej: Abuelos" className="w-full rounded-xl px-3 py-2 mb-3 font-fredoka" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
             <label className="font-bangers tracking-wide text-gray-700">
               Mensaje <span className="font-fredoka text-gray-500 text-sm">(opcional)</span>
             </label>
             <textarea value={pMsg} onChange={(e) => setPMsg(e.target.value)} maxLength={90} rows={2} placeholder="Ej: ¡Felices fiestas, abuelos! Los queremos mucho" className="w-full rounded-xl px-3 py-2 mb-3 font-fredoka resize-none" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
             <label className="font-bangers tracking-wide text-gray-700">
-              De parte de <span className="font-fredoka text-gray-500 text-sm">(opcional)</span>
+              De <span className="font-fredoka text-gray-500 text-sm">(opcional)</span>
             </label>
-            <input value={pFrom} onChange={(e) => setPFrom(e.target.value)} maxLength={40} placeholder="Ej: Luz, Nico y los nietos" className="w-full rounded-xl px-3 py-2 mb-4 font-fredoka" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
+            <input value={pFrom} onChange={(e) => setPFrom(e.target.value)} maxLength={34} placeholder="Ej: Tus nietos Nico y Luz" className="w-full rounded-xl px-3 py-2 mb-4 font-fredoka" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
             <button onClick={makePostal} disabled={busy} className="btn-cv-primary text-lg py-3 w-full">{busy ? "Armando…" : "Crear mi postal"}</button>
             <button onClick={() => setAskPostal(false)} className="font-bangers tracking-wide text-lg rounded-full py-2 w-full mt-2" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
               Volver
