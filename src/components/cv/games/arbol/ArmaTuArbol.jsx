@@ -159,9 +159,9 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     /* fuentes de respaldo */
   }
 
-  const k = 1.7;
+  const k = 1.55;
   const ox = (cw - W * k) / 2;
-  const oy = 232;
+  const oy = 222;
 
   const grad = g.createLinearGradient(0, 0, 0, ch);
   grad.addColorStop(0, bg.sky[0]);
@@ -279,67 +279,79 @@ async function buildPostal({ built, items, lights, bg, msg, to, from }) {
     g.restore();
   }
 
-  // textos: "para" en el margen izquierdo (ladeado), mensaje al centro, "de" abajo a la derecha (ladeado)
+  // cartel de texto: "para" arriba a la izquierda (ladeado), mensaje grande al centro, "de" abajo a la derecha (ladeado)
   {
-    // texto letra por letra, rotado, con la primera letra "caída" para darle movimiento
+    const px = 70;
+    const pw = cw - 140;
+    const py = 1016;
+    const ph = 272;
+    // fondo con marco (como la cinta del título)
+    g.save();
+    g.fillStyle = "#7f1d1d";
+    g.strokeStyle = "#1a1a1a";
+    g.lineWidth = 7;
+    g.beginPath();
+    g.roundRect(px, py, pw, ph, 30);
+    g.fill();
+    g.stroke();
+    g.strokeStyle = "#facc15";
+    g.lineWidth = 4;
+    g.setLineDash([2, 12]);
+    g.lineCap = "round";
+    g.beginPath();
+    g.roundRect(px + 14, py + 14, pw - 28, ph - 28, 20);
+    g.stroke();
+    g.restore();
+
+    // texto ladeado, todo en la misma línea, anclado a una esquina
     const tilted = (text, x, y, angle, align, font, color) => {
       g.save();
-      g.textAlign = "left";
+      g.textAlign = align;
       g.font = font;
       g.lineJoin = "round";
-      g.lineWidth = 9;
-      g.strokeStyle = "rgba(0,0,0,.6)";
-      const first = [...text][0] || "";
-      const rest = text.slice(first.length);
-      const w1 = g.measureText(first).width;
-      const wr = g.measureText(rest).width;
+      g.lineWidth = 11;
+      g.strokeStyle = "#1a1a1a";
       g.translate(x, y);
       g.rotate(angle);
-      const startX = align === "right" ? -(w1 + wr) : 0;
-      [false, true].forEach((fill) => {
-        // la primera letra va un poco caída y torcida; el resto se escribe junto (así respeta el espaciado de la tipografía)
-        g.save();
-        g.translate(startX, 16);
-        g.rotate(0.22);
-        if (fill) {
-          g.fillStyle = color;
-          g.fillText(first, 0, 0);
-        } else g.strokeText(first, 0, 0);
-        g.restore();
-        if (fill) {
-          g.fillStyle = color;
-          g.fillText(rest, startX + w1, 0);
-        } else g.strokeText(rest, startX + w1, 0);
-      });
+      g.strokeText(text, 0, 0);
+      g.fillStyle = color;
+      g.fillText(text, 0, 0);
       g.restore();
     };
     const msgText = msg || "Que la pasen en familia, con la mesa llena 🎄";
-    g.font = "42px Fredoka, Arial, sans-serif";
-    const words = msgText.split(/\s+/);
-    const mlines = [];
-    let cur = "";
-    words.forEach((w) => {
-      const t = cur ? `${cur} ${w}` : w;
-      if (g.measureText(t).width > cw - 200 && cur) {
-        mlines.push(cur);
-        cur = w;
-      } else cur = t;
-    });
-    mlines.push(cur);
-    const shown = mlines.slice(0, 2);
-    if (to) tilted(to, 96, 1128, -0.1, "left", "62px Bangers, Impact, sans-serif", "#facc15");
+    // mensaje: lo más grande que entre en hasta 2 renglones
+    let size = 72;
+    let mlines = [];
+    for (; size >= 40; size -= 4) {
+      g.font = `${size}px Fredoka, Arial, sans-serif`;
+      const words = msgText.split(/\s+/);
+      mlines = [];
+      let cur = "";
+      words.forEach((w) => {
+        const t = cur ? `${cur} ${w}` : w;
+        if (g.measureText(t).width > pw - 90 && cur) {
+          mlines.push(cur);
+          cur = w;
+        } else cur = t;
+      });
+      mlines.push(cur);
+      if (mlines.length <= 2) break;
+    }
+    mlines = mlines.slice(0, 2);
     g.textAlign = "center";
+    g.font = `600 ${size}px Fredoka, Arial, sans-serif`;
     g.lineJoin = "round";
-    g.lineWidth = 7;
-    g.strokeStyle = "rgba(0,0,0,.55)";
-    g.font = "42px Fredoka, Arial, sans-serif";
+    g.lineWidth = 8;
+    g.strokeStyle = "rgba(0,0,0,.6)";
     g.fillStyle = "#fffbeb";
-    const my = shown.length === 2 ? 1168 : 1188;
-    shown.forEach((ln, i) => {
-      g.strokeText(ln, cw / 2, my + i * 46);
-      g.fillText(ln, cw / 2, my + i * 46);
+    const mid = py + ph / 2 + 2;
+    const y0 = mid - ((mlines.length - 1) * (size + 4)) / 2;
+    mlines.forEach((ln, i) => {
+      g.strokeText(ln, cw / 2, y0 + i * (size + 4));
+      g.fillText(ln, cw / 2, y0 + i * (size + 4));
     });
-    if (from) tilted(from, cw - 120, 1280, 0.05, "right", "54px Bangers, Impact, sans-serif", "#fecaca");
+    if (to) tilted(to, px + 34, py + 22, -0.09, "left", "78px Bangers, Impact, sans-serif", "#facc15");
+    if (from) tilted(from, px + pw - 34, py + ph - 6, 0.06, "right", "64px Bangers, Impact, sans-serif", "#fecaca");
   }
 
   // marco navideño
