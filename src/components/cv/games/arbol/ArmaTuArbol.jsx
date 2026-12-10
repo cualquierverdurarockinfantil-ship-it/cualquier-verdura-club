@@ -146,7 +146,7 @@ function drawBulb(g, x, y, color, halo = true) {
   g.restore();
 }
 
-async function buildPostal({ built, items, lights, bg, msg }) {
+async function buildPostal({ built, items, lights, bg, msg, to, from }) {
   const cw = 1080;
   const ch = 1350;
   const canvas = document.createElement("canvas");
@@ -260,56 +260,58 @@ async function buildPostal({ built, items, lights, bg, msg }) {
   g.roundRect(96, 88, cw - 192, 106, 20);
   g.stroke();
   g.setLineDash([]);
-  g.font = "112px Bangers, Impact, sans-serif";
+  g.font = "96px Bangers, Impact, sans-serif";
   g.lineJoin = "round";
   g.lineWidth = 12;
   g.strokeStyle = "#1a1a1a";
-  g.strokeText(title, cw / 2, 176);
+  g.strokeText(title, 430, 168);
   g.fillStyle = "#fffbeb";
-  g.fillText(title, cw / 2, 176);
-
-  // saludo + logo
-  g.fillStyle = "#fffbeb";
-  g.strokeStyle = "rgba(0,0,0,.45)";
-  g.lineWidth = 6;
-  g.font = "44px Fredoka, Arial, sans-serif";
-  {
-    const text = (msg || "").trim() || "Que la pasen en familia, con la mesa llena 🎄";
-    // partir en hasta 2 renglones
-    const words = text.split(/\s+/);
-    const lines = [];
-    let cur = "";
-    words.forEach((w) => {
-      const t = cur ? `${cur} ${w}` : w;
-      if (g.measureText(t).width > cw - 140 && cur) {
-        lines.push(cur);
-        cur = w;
-      } else cur = t;
-    });
-    lines.push(cur);
-    const shown = lines.slice(0, 2);
-    const y0 = shown.length === 2 ? 1104 : 1150;
-    shown.forEach((ln, i) => {
-      g.strokeText(ln, cw / 2, y0 + i * 50);
-      g.fillText(ln, cw / 2, y0 + i * 50);
-    });
+  g.fillText(title, 430, 168);
+  // el tomate de Cualquier Verdura con gorro de Papá Noel, como firma sutil
+  const tom = await loadImg("/assets/fiestas/tomate.webp");
+  if (tom) {
+    const th = 158;
+    const tw = th * (tom.width / tom.height);
+    g.save();
+    g.translate(912, 158);
+    g.rotate(0.12);
+    g.drawImage(tom, -tw / 2, -th / 2, tw, th);
+    g.restore();
   }
-  const plateW = 780;
-  const plateH = 100;
-  const px = (cw - plateW) / 2;
-  const py = 1170;
-  g.fillStyle = "#fffbeb";
-  g.strokeStyle = "#1a1a1a";
-  g.lineWidth = 5;
-  g.beginPath();
-  g.roundRect(px, py, plateW, plateH, 28);
-  g.fill();
-  g.stroke();
-  const logo = await loadImg("/assets/fiestas/logo-verde-sombra-roja.png");
-  if (logo) {
-    const lw = 600;
-    const lh = lw * (logo.height / logo.width);
-    g.drawImage(logo, (cw - lw) / 2, py + (plateH - lh) / 2, lw, lh);
+
+  // textos: para quién, mensaje y de parte de quién
+  {
+    const lines = [];
+    const addWrapped = (text, font, color, max) => {
+      g.font = font;
+      const words = text.split(/\s+/);
+      let cur = "";
+      const out = [];
+      words.forEach((w) => {
+        const t = cur ? `${cur} ${w}` : w;
+        if (g.measureText(t).width > cw - 150 && cur) {
+          out.push(cur);
+          cur = w;
+        } else cur = t;
+      });
+      out.push(cur);
+      out.slice(0, max).forEach((ln) => lines.push({ ln, font, color }));
+    };
+    if (to) addWrapped(to, "54px Bangers, Impact, sans-serif", "#facc15", 1);
+    addWrapped(msg || "Que la pasen en familia, con la mesa llena 🎄", "42px Fredoka, Arial, sans-serif", "#fffbeb", 2);
+    if (from) addWrapped(`De: ${from}`, "50px Bangers, Impact, sans-serif", "#fecaca", 1);
+    const lh = lines.length > 3 ? 48 : 56;
+    const top = 1090 + (200 - lines.length * lh) / 2 + lh * 0.78;
+    g.textAlign = "center";
+    g.lineJoin = "round";
+    g.lineWidth = 7;
+    g.strokeStyle = "rgba(0,0,0,.55)";
+    lines.forEach(({ ln, font, color }, i) => {
+      g.font = font;
+      g.fillStyle = color;
+      g.strokeText(ln, cw / 2, top + i * lh);
+      g.fillText(ln, cw / 2, top + i * lh);
+    });
   }
 
   // marco navideño
@@ -550,6 +552,7 @@ export default function ArmaTuArbol() {
   const [askPostal, setAskPostal] = useState(false);
   const [pName, setPName] = useState("");
   const [pMsg, setPMsg] = useState("");
+  const [pFrom, setPFrom] = useState("");
   const [buildTab, setBuildTab] = useState("pot");
 
   const areaRef = useRef(null);
@@ -745,7 +748,7 @@ export default function ArmaTuArbol() {
   const makePostal = async () => {
     setBusy(true);
     try {
-      setPostal(await buildPostal({ built, items, lights, bg, msg: pMsg }));
+      setPostal(await buildPostal({ built, items, lights, bg, msg: pMsg.trim(), to: pName.trim(), from: pFrom.trim() }));
       setAskPostal(false);
     } finally {
       setBusy(false);
@@ -1109,12 +1112,16 @@ export default function ArmaTuArbol() {
         <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 80, background: "rgba(0,0,0,.6)" }} onPointerDown={() => !busy && setAskPostal(false)}>
           <div className="w-full bg-white rounded-3xl p-5" style={{ maxWidth: 360, border: "4px solid #1a1a1a" }} onPointerDown={(e) => e.stopPropagation()}>
             <h3 className="font-bangers text-3xl tracking-wide text-cv-dark text-center mb-3">Tu postal</h3>
-            <label className="font-bangers tracking-wide text-gray-700">Nombre de la postal</label>
+            <label className="font-bangers tracking-wide text-gray-700">Nombre de la postal <span className="font-fredoka text-gray-500 text-sm">(para quién es)</span></label>
             <input value={pName} onChange={(e) => setPName(e.target.value)} maxLength={40} placeholder="Ej: Para el abuelo" className="w-full rounded-xl px-3 py-2 mb-3 font-fredoka" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
             <label className="font-bangers tracking-wide text-gray-700">
-              Mensaje <span className="font-fredoka text-gray-500 text-sm">(opcional, sale escrito en la postal)</span>
+              Mensaje <span className="font-fredoka text-gray-500 text-sm">(opcional)</span>
             </label>
-            <textarea value={pMsg} onChange={(e) => setPMsg(e.target.value)} maxLength={90} rows={2} placeholder="Ej: ¡Felices fiestas, abuelos! Los queremos mucho" className="w-full rounded-xl px-3 py-2 mb-4 font-fredoka resize-none" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
+            <textarea value={pMsg} onChange={(e) => setPMsg(e.target.value)} maxLength={90} rows={2} placeholder="Ej: ¡Felices fiestas, abuelos! Los queremos mucho" className="w-full rounded-xl px-3 py-2 mb-3 font-fredoka resize-none" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
+            <label className="font-bangers tracking-wide text-gray-700">
+              De parte de <span className="font-fredoka text-gray-500 text-sm">(opcional)</span>
+            </label>
+            <input value={pFrom} onChange={(e) => setPFrom(e.target.value)} maxLength={40} placeholder="Ej: Luz, Nico y los nietos" className="w-full rounded-xl px-3 py-2 mb-4 font-fredoka" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
             <button onClick={makePostal} disabled={busy} className="btn-cv-primary text-lg py-3 w-full">{busy ? "Armando…" : "Crear mi postal"}</button>
             <button onClick={() => setAskPostal(false)} className="font-bangers tracking-wide text-lg rounded-full py-2 w-full mt-2" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
               Volver
