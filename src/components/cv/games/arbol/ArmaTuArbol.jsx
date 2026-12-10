@@ -587,6 +587,71 @@ function Strip({ children, onDragOut, height, className = "", style }) {
 }
 
 /* ---------------- el taller ---------------- */
+/* Video a pantalla completa: play/pausa, barra de progreso y cruz para cerrar */
+function VideoModal({ src, onClose }) {
+  const ref = useRef(null);
+  const [playing, setPlaying] = useState(true);
+  const [t, setT] = useState(0);
+  const [dur, setDur] = useState(0);
+  const toggle = () => {
+    const v = ref.current;
+    if (!v) return;
+    if (v.paused) {
+      if (v.ended) v.currentTime = 0;
+      v.play();
+    } else v.pause();
+  };
+  const fmt = (x) => `${Math.floor(x / 60)}:${String(Math.floor(x % 60)).padStart(2, "0")}`;
+  return createPortal(
+    <div className="fixed inset-0 flex flex-col" style={{ zIndex: 100, background: "#000" }}>
+      <video
+        ref={ref}
+        src={src}
+        autoPlay
+        muted
+        playsInline
+        onClick={toggle}
+        onPlay={() => setPlaying(true)}
+        onPause={() => setPlaying(false)}
+        onTimeUpdate={(e) => setT(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDur(e.currentTarget.duration)}
+        style={{ flex: 1, minHeight: 0, width: "100%", objectFit: "contain", background: "#000" }}
+      />
+      <button
+        onClick={onClose}
+        aria-label="Cerrar video"
+        className="font-bangers"
+        style={{ position: "absolute", top: "calc(env(safe-area-inset-top, 0px) + 12px)", right: 12, width: 46, height: 46, borderRadius: 23, background: "#fff", border: "3px solid #1a1a1a", fontSize: 22, lineHeight: 1, cursor: "pointer" }}
+      >
+        ✕
+      </button>
+      <div className="flex items-center gap-3 px-4" style={{ paddingTop: 10, paddingBottom: "calc(env(safe-area-inset-bottom, 0px) + 14px)", background: "rgba(0,0,0,.85)" }}>
+        <button onClick={toggle} aria-label={playing ? "Pausa" : "Reproducir"} style={{ width: 46, height: 46, borderRadius: 23, background: "#facc15", border: "3px solid #1a1a1a", fontSize: 20, flexShrink: 0, cursor: "pointer" }}>
+          {playing ? "⏸" : "▶"}
+        </button>
+        <input
+          type="range"
+          min="0"
+          max={dur || 1}
+          step="0.05"
+          value={t}
+          onChange={(e) => {
+            const v = ref.current;
+            if (v) v.currentTime = Number(e.target.value);
+            setT(Number(e.target.value));
+          }}
+          aria-label="Progreso del video"
+          className="flex-1"
+        />
+        <span className="font-fredoka text-white text-sm" style={{ minWidth: 76, textAlign: "right" }}>
+          {fmt(t)} / {fmt(dur)}
+        </span>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
 export default function ArmaTuArbol() {
   const [phase, setPhase] = useState("intro"); // intro | work
   const [step, setStep] = useState("build"); // build | decor
@@ -854,14 +919,7 @@ export default function ArmaTuArbol() {
             ▶ Mirá cómo se hace
           </button>
         </div>
-        {showVideo && (
-          <div className="fixed inset-0 flex flex-col items-center justify-center p-4" style={{ zIndex: 90, background: "rgba(0,0,0,.8)" }} onClick={() => setShowVideo(false)}>
-            <video src="/assets/fiestas/como-armar-tu-arbolito.mp4" controls autoPlay playsInline style={{ maxHeight: "78vh", maxWidth: "92vw", borderRadius: 16, border: "4px solid #fff", background: "#000" }} onClick={(e) => e.stopPropagation()} />
-            <button onClick={() => setShowVideo(false)} className="font-bangers tracking-wide text-lg rounded-full px-8 py-2 mt-4" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
-              Cerrar
-            </button>
-          </div>
-        )}
+        {showVideo && <VideoModal src="/assets/fiestas/como-armar-tu-arbolito.mp4" onClose={() => setShowVideo(false)} />}
       </div>
     );
   }
