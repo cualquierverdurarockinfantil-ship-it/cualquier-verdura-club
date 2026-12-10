@@ -252,10 +252,10 @@ export const BULB_COLORS = ["#ef4444", "#facc15", "#22c55e", "#38bdf8", "#f472b6
 
 /** lamparitas sobre los pisos del árbol (x, y, color) */
 export const LIGHT_SETS = [
-  { id: "multi", label: "Multicolor", colors: BULB_COLORS },
+  { id: "multi", label: "Colores", colors: BULB_COLORS },
   { id: "calida", label: "Cálidas", colors: ["#fde047", "#fef3c7", "#fbbf24"] },
-  { id: "fria", label: "Blancas y celestes", colors: ["#ffffff", "#bae6fd", "#e0f2fe"] },
-  { id: "navidad", label: "Rojas y verdes", colors: ["#ef4444", "#22c55e"] },
+  { id: "fria", label: "Frías", colors: ["#ffffff", "#bae6fd", "#e0f2fe"] },
+  { id: "navidad", label: "Rojo y verde", colors: ["#ef4444", "#22c55e"] },
 ];
 export const LIGHT_AMOUNTS = ["Pocas", "Muchas", "Un montón"];
 

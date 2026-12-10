@@ -518,6 +518,7 @@ export default function ArmaTuArbol() {
   const [items, setItems] = useState([]); // {uid, src, x, y, s, rot}
   const [selected, setSelected] = useState(null);
   const [tab, setTab] = useState("adornos");
+  const [dmode, setDmode] = useState("adornos"); // adornos | luces | fondo
   const [lightMode, setLightMode] = useState(1); // 0 apagadas, 1.. = LIGHT_SETS
   const [lightAmt, setLightAmt] = useState(0);
   const lights = lightMode ? { set: LIGHT_SETS[lightMode - 1].id, amount: lightAmt } : null;
@@ -637,24 +638,72 @@ export default function ArmaTuArbol() {
   const upd = (uid, fn) => setItems((a) => a.map((i) => (i.uid === uid ? { ...i, ...fn(i) } : i)));
   const sel = items.find((i) => i.uid === selected);
 
+  const ptrs = useRef(new Map());
+  const pinch = useRef(null);
+  const bgTap = useRef(null);
+  const trackDown = (e) => {
+    ptrs.current.set(e.pointerId, [e.clientX, e.clientY]);
+    if (ptrs.current.size === 2 && sel) {
+      const [a, b] = [...ptrs.current.values()];
+      pinch.current = { uid: sel.uid, d0: Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, a0: Math.atan2(b[1] - a[1], b[0] - a[0]), s0: sel.s, r0: sel.rot };
+      itemDrag.current = null;
+      bgTap.current = null;
+      return true;
+    }
+    return false;
+  };
   const itemDown = (e, uid) => {
     e.stopPropagation();
+    if (trackDown(e)) return;
     const it = items.find((i) => i.uid === uid);
     const u = toUnits(e.clientX, e.clientY);
     if (!it || !u) return;
     svgRef.current?.setPointerCapture?.(e.pointerId);
-    itemDrag.current = { uid, dx: it.x - u[0], dy: it.y - u[1] };
+    itemDrag.current = { mode: "move", uid, dx: it.x - u[0], dy: it.y - u[1] };
     setSelected(uid);
   };
+  const handleDown = (e, mode) => {
+    e.stopPropagation();
+    if (trackDown(e) || !sel) return;
+    svgRef.current?.setPointerCapture?.(e.pointerId);
+    itemDrag.current = { mode, uid: sel.uid };
+  };
+  const bgDown = (e) => {
+    if (trackDown(e)) return;
+    bgTap.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  };
   const svgMove = (e) => {
+    if (ptrs.current.has(e.pointerId)) ptrs.current.set(e.pointerId, [e.clientX, e.clientY]);
+    const pc = pinch.current;
+    if (pc && ptrs.current.size >= 2) {
+      const [a, b] = [...ptrs.current.values()];
+      const d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      upd(pc.uid, () => ({ s: Math.max(24, Math.min(200, pc.s0 * (d / pc.d0))), rot: (((pc.r0 + ((ang - pc.a0) * 180) / Math.PI) % 360) + 360) % 360 }));
+      return;
+    }
     const d = itemDrag.current;
     if (!d) return;
     const u = toUnits(e.clientX, e.clientY);
     if (!u) return;
-    upd(d.uid, () => ({ x: Math.max(10, Math.min(W - 10, u[0] + d.dx)), y: Math.max(10, Math.min(H - 6, u[1] + d.dy)) }));
+    if (d.mode === "move") {
+      upd(d.uid, () => ({ x: Math.max(10, Math.min(W - 10, u[0] + d.dx)), y: Math.max(10, Math.min(H - 6, u[1] + d.dy)) }));
+      return;
+    }
+    const it = items.find((i) => i.uid === d.uid);
+    if (!it) return;
+    const dx = u[0] - it.x;
+    const dy = u[1] - it.y;
+    if (d.mode === "scale") upd(d.uid, () => ({ s: Math.max(24, Math.min(200, Math.hypot(dx, dy) * Math.SQRT2)) }));
+    else upd(d.uid, () => ({ rot: (((Math.atan2(dy, dx) * 180) / Math.PI + 45) % 360 + 360) % 360 }));
   };
-  const svgUp = () => {
+  const svgUp = (e) => {
+    ptrs.current.delete(e.pointerId);
+    if (ptrs.current.size < 2) pinch.current = null;
     itemDrag.current = null;
+    const t = bgTap.current;
+    if (t && t.id === e.pointerId && Math.hypot(e.clientX - t.x, e.clientY - t.y) < 8) setSelected(null);
+    bgTap.current = null;
   };
 
   const pickPhoto = async (e) => {
@@ -726,7 +775,6 @@ export default function ArmaTuArbol() {
   const bulbs = lights ? lightPoints(lights.set, lights.amount) : [];
   const trayPieces = PIECES.filter((p) => p.group === buildTab);
   const curTab = TABS.find((t) => t.id === tab);
-  const btn = { border: "3px solid #1a1a1a", background: "#fff", borderRadius: 999, padding: "4px 12px", boxShadow: "2px 2px 0 #1a1a1a" };
 
   const overlay = (
     <div
@@ -769,7 +817,7 @@ export default function ArmaTuArbol() {
             onPointerMove={svgMove}
             onPointerUp={svgUp}
             onPointerCancel={svgUp}
-            onPointerDown={() => setSelected(null)}
+            onPointerDown={bgDown}
             style={{ display: "block", borderRadius: 24, border: "4px solid #1a1a1a", touchAction: "none", background: bg.sky[1] }}
           >
             <defs>
@@ -841,9 +889,28 @@ export default function ArmaTuArbol() {
 
             {/* adornos y stickers */}
             {items.map((it) => (
-              <g key={it.uid} transform={`translate(${it.x} ${it.y}) rotate(${it.rot}) scale(${it.flip ? -1 : 1} 1)`} onPointerDown={(e) => itemDown(e, it.uid)} style={{ cursor: "grab" }}>
-                <image href={it.src} x={-it.s / 2} y={-it.s / 2} width={it.s} height={it.s} preserveAspectRatio="xMidYMid meet" draggable={false} />
-                {selected === it.uid && <rect x={-it.s / 2 - 3} y={-it.s / 2 - 3} width={it.s + 6} height={it.s + 6} rx="6" fill="none" stroke="#2563eb" strokeWidth="2.4" strokeDasharray="5 4" />}
+              <g key={it.uid} transform={`translate(${it.x} ${it.y}) rotate(${it.rot})`}>
+                <g transform={`scale(${it.flip ? -1 : 1} 1)`} onPointerDown={(e) => itemDown(e, it.uid)} style={{ cursor: "grab" }}>
+                  <image href={it.src} x={-it.s / 2} y={-it.s / 2} width={it.s} height={it.s} preserveAspectRatio="xMidYMid meet" draggable={false} />
+                  <rect x={-it.s / 2} y={-it.s / 2} width={it.s} height={it.s} fill="transparent" />
+                </g>
+                {selected === it.uid && (
+                  <g>
+                    <rect x={-it.s / 2 - 3} y={-it.s / 2 - 3} width={it.s + 6} height={it.s + 6} rx="6" fill="none" stroke="#2563eb" strokeWidth="2.4" strokeDasharray="5 4" pointerEvents="none" />
+                    {/* esquina de arriba a la derecha: girar */}
+                    <g transform={`translate(${it.s / 2 + 3} ${-it.s / 2 - 3})`} onPointerDown={(e) => handleDown(e, "rot")} style={{ cursor: "grab" }}>
+                      <circle r="20" fill="transparent" />
+                      <circle r="11" fill="#fff" stroke="#2563eb" strokeWidth="2.6" />
+                      <text textAnchor="middle" dominantBaseline="central" fontSize="14" fill="#2563eb" style={{ pointerEvents: "none" }}>↻</text>
+                    </g>
+                    {/* esquina de abajo a la derecha: agrandar / achicar */}
+                    <g transform={`translate(${it.s / 2 + 3} ${it.s / 2 + 3})`} onPointerDown={(e) => handleDown(e, "scale")} style={{ cursor: "nwse-resize" }}>
+                      <circle r="20" fill="transparent" />
+                      <circle r="11" fill="#fff" stroke="#2563eb" strokeWidth="2.6" />
+                      <text textAnchor="middle" dominantBaseline="central" fontSize="13" fill="#2563eb" style={{ pointerEvents: "none" }}>⤡</text>
+                    </g>
+                  </g>
+                )}
               </g>
             ))}
           </svg>
@@ -897,61 +964,118 @@ export default function ArmaTuArbol() {
           </>
         ) : (
           <>
-            <div className="flex flex-wrap justify-center gap-1 mb-2">
-              {[...TABS, { id: "fotos", label: "📷 Mis fotos" }].map((t) => (
-                <button
-                  key={t.id}
-                  onClick={() => setTab(t.id)}
-                  className="font-bangers tracking-wide shrink-0 rounded-full"
-                  style={{ border: "2px solid #1a1a1a", padding: "2px 12px", background: tab === t.id ? "#bbf7d0" : "#fff" }}
-                >
-                  {t.label}
+            {/* contenido según el modo: ocupa siempre el mismo alto para que nada salte */}
+            <div style={{ height: 106 }}>
+              {dmode === "adornos" && (
+                <>
+                  <Strip className="mb-1.5" height={32}>
+                    {[...TABS, { id: "fotos", label: "📷 Mis fotos" }].map((t) => (
+                      <button key={t.id} onClick={() => setTab(t.id)} className="font-bangers tracking-wide shrink-0 rounded-full whitespace-nowrap" style={{ border: "2px solid #1a1a1a", padding: "1px 12px", background: tab === t.id ? "#bbf7d0" : "#fff" }}>
+                        {t.label}
+                      </button>
+                    ))}
+                  </Strip>
+                  <Strip height={66} onDragOut={(e, k) => pieceDown(e, k)}>
+                    {tab === "fotos" ? (
+                      <>
+                        <button onClick={() => fileRef.current?.click()} className="shrink-0 font-bangers tracking-wide rounded-2xl px-3" style={{ border: "3px dashed #6b7280", background: "#fff", width: 120, height: 58 }}>
+                          ➕ Subir foto
+                        </button>
+                        <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
+                        {photos.map((p) => (
+                          <button key={p.id} data-k={`st:${p.id}`} onClick={() => addItem({ src: p.src, size: 58, spawn: "free" })} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }}>
+                            <img src={p.src} alt="Mi foto" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                          </button>
+                        ))}
+                        {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center shrink-0" style={{ maxWidth: 220 }}>Subí una foto y queda acá como sticker; se queda solo en tu celular: nosotros no las guardamos ni las vemos.</p>}
+                      </>
+                    ) : (
+                      curTab.items.map((it) => (
+                        <button key={it.id} data-k={`st:${it.id}`} onClick={() => addItem(it)} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }} aria-label={it.id}>
+                          <img src={it.src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
+                        </button>
+                      ))
+                    )}
+                  </Strip>
+                </>
+              )}
+
+              {dmode === "luces" && (
+                <div className="flex flex-col gap-2 font-bangers tracking-wide">
+                  <div className="flex items-center gap-2">
+                    <span className="shrink-0 text-sm text-gray-600" style={{ width: 62 }}>Color</span>
+                    <div className="grid flex-1 gap-1" style={{ gridTemplateColumns: "repeat(5, 1fr)" }}>
+                      {[{ label: "Apagadas", dots: [] }, ...LIGHT_SETS.map((l) => ({ label: l.label, dots: l.colors.slice(0, 3) }))].map((o, i) => (
+                        <button key={o.label} onClick={() => setLightMode(i)} className="rounded-xl flex flex-col items-center justify-center" style={{ border: "2px solid #1a1a1a", background: lightMode === i ? "#fef08a" : "#fff", height: 46, fontSize: 11, lineHeight: 1.05, padding: "2px 1px" }}>
+                          <span className="flex gap-0.5 mb-0.5" style={{ height: 10 }}>
+                            {o.dots.length ? o.dots.map((c) => <i key={c} style={{ width: 8, height: 8, borderRadius: 8, background: c, border: "1px solid #1a1a1a", display: "block" }} />) : <span style={{ fontSize: 10 }}>🚫</span>}
+                          </span>
+                          {o.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2" style={{ opacity: lightMode ? 1 : 0.4 }}>
+                    <span className="shrink-0 text-sm text-gray-600" style={{ width: 62 }}>Cantidad</span>
+                    <div className="grid flex-1 gap-1" style={{ gridTemplateColumns: "repeat(3, 1fr)" }}>
+                      {LIGHT_AMOUNTS.map((l, i) => (
+                        <button key={l} disabled={!lightMode} onClick={() => setLightAmt(i)} className="rounded-xl" style={{ border: "2px solid #1a1a1a", background: lightAmt === i ? "#fef08a" : "#fff", height: 34 }}>
+                          {l}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {dmode === "fondo" && (
+                <div className="flex items-center gap-2 font-bangers tracking-wide" style={{ height: 66 }}>
+                  <span className="shrink-0 text-sm text-gray-600" style={{ width: 62 }}>Fondo</span>
+                  <div className="grid flex-1 gap-1.5" style={{ gridTemplateColumns: `repeat(${BACKGROUNDS.length}, 1fr)` }}>
+                    {BACKGROUNDS.map((b) => (
+                      <button key={b.id} onClick={() => setBgId(b.id)} className="rounded-xl flex flex-col items-center justify-end overflow-hidden" style={{ border: bgId === b.id ? "3px solid #16a34a" : "2px solid #1a1a1a", height: 58, background: `linear-gradient(${b.sky[0]}, ${b.sky[1]})`, color: "#fff", fontSize: 12, textShadow: "0 1px 2px #000", padding: "0 2px 3px" }}>
+                        {b.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* herramientas del sticker elegido (siempre ahí, para que no salte nada) */}
+            <div className="grid gap-1.5 mt-1.5 font-bangers tracking-wide" style={{ gridTemplateColumns: "repeat(4, 1fr)", opacity: sel ? 1 : 0.4 }}>
+              {[
+                ["⬆️", "Al frente", () => setItems((a) => [...a.filter((i) => i.uid !== sel.uid), sel])],
+                ["⬇️", "Al fondo", () => setItems((a) => [sel, ...a.filter((i) => i.uid !== sel.uid)])],
+                ["⇋", "Espejo", () => upd(sel.uid, (i) => ({ flip: !i.flip }))],
+                ["🗑️", "Sacar", () => { setItems((a) => a.filter((i) => i.uid !== sel.uid)); setSelected(null); }],
+              ].map(([ic, lb, fn]) => (
+                <button key={lb} disabled={!sel} onClick={fn} className="rounded-xl flex items-center justify-center gap-1" style={{ border: "2px solid #1a1a1a", background: lb === "Sacar" ? "#fecaca" : "#fff", height: 36, fontSize: 13 }}>
+                  <span>{ic}</span>
+                  {lb}
                 </button>
               ))}
             </div>
-            <Strip height={66} onDragOut={(e, k) => pieceDown(e, k)}>
-              {tab === "fotos" ? (
-                <>
-                  <button onClick={() => fileRef.current?.click()} className="shrink-0 font-bangers tracking-wide rounded-2xl px-3" style={{ border: "3px dashed #6b7280", background: "#fff", width: 120 }}>
-                    ➕ Subir foto
-                  </button>
-                  <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={pickPhoto} />
-                  {photos.map((p) => (
-                    <button key={p.id} data-k={`st:${p.id}`} onClick={() => addItem({ src: p.src, size: 58, spawn: "free" })} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }}>
-                      <img src={p.src} alt="Mi foto" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                    </button>
-                  ))}
-                  {photos.length === 0 && <p className="font-fredoka text-xs text-gray-500 self-center shrink-0" style={{ maxWidth: 220 }}>Subí una foto y queda acá como sticker; se queda solo en tu celular: nosotros no las guardamos ni las vemos.</p>}
-                </>
-              ) : (
-                curTab.items.map((it) => (
-                  <button key={it.id} data-k={`st:${it.id}`} onClick={() => addItem(it)} className="shrink-0" style={{ width: 62, height: "100%", maxHeight: 62 }} aria-label={it.id}>
-                    <img src={it.src} alt="" draggable={false} style={{ width: "100%", height: "100%", objectFit: "contain" }} />
-                  </button>
-                ))
-              )}
-            </Strip>
+            <p className="font-fredoka text-center text-gray-500 mt-0.5" style={{ fontSize: 11, height: 14 }}>
+              {sel ? "Pellizcá con dos dedos para agrandar o girar · o usá las esquinas" : "Arrastrá un sticker al árbol · tocá uno puesto para elegirlo"}
+            </p>
 
-            <div className="flex flex-wrap items-center justify-center gap-2 mt-2 font-bangers tracking-wide" style={{ minHeight: 40 }}>
-              {sel ? (
-                <>
-                  <button style={btn} onClick={() => upd(sel.uid, (i) => ({ s: Math.max(24, i.s - 8) }))}>➖</button>
-                  <button style={btn} onClick={() => upd(sel.uid, (i) => ({ s: Math.min(180, i.s + 8) }))}>➕</button>
-                  <button style={btn} onClick={() => upd(sel.uid, (i) => ({ rot: (i.rot + 20) % 360 }))}>↻</button>
-                  <button style={btn} onClick={() => upd(sel.uid, (i) => ({ flip: !i.flip }))}>⇋ Espejo</button>
-                  <button style={btn} onClick={() => setItems((a) => [...a.filter((i) => i.uid !== sel.uid), sel])}>⬆️ Al frente</button>
-                  <button style={btn} onClick={() => setItems((a) => [sel, ...a.filter((i) => i.uid !== sel.uid)])}>⬇️ Al fondo</button>
-                  <button style={{ ...btn, background: "#fecaca" }} onClick={() => { setItems((a) => a.filter((i) => i.uid !== sel.uid)); setSelected(null); }}>🗑️</button>
-                </>
-              ) : (
-                <span className="font-fredoka text-sm text-gray-500">Arrastrá un sticker al árbol · tocá uno puesto para girarlo, darlo vuelta o sacarlo</span>
-              )}
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-2 mt-2 font-bangers tracking-wide">
-              <button style={{ ...btn, background: lights ? "#fef08a" : "#fff" }} onClick={() => setLightMode((m) => (m + 1) % (LIGHT_SETS.length + 1))}>💡 {lights ? LIGHT_SETS[lightMode - 1].label : "Sin luces"}</button>
-              {lights && <button style={btn} onClick={() => setLightAmt((a) => (a + 1) % LIGHT_AMOUNTS.length)}>✨ {LIGHT_AMOUNTS[lightAmt]}</button>}
-              <button style={btn} onClick={() => setBgId(BACKGROUNDS[(BACKGROUNDS.findIndex((b) => b.id === bgId) + 1) % BACKGROUNDS.length].id)}>🖼️ {bg.label}</button>
-              <button style={{ ...btn, background: "#f9a8d4" }} onClick={makePostal} disabled={busy}>{busy ? "Armando…" : "📸 Postal"}</button>
+            {/* menú principal */}
+            <div className="grid gap-1.5 mt-1 font-bangers tracking-wide" style={{ gridTemplateColumns: "repeat(4, 1fr)" }}>
+              {[
+                ["adornos", "🎁", "Adornos"],
+                ["luces", "💡", "Luces"],
+                ["fondo", "🖼️", "Fondo"],
+              ].map(([id, ic, lb]) => (
+                <button key={id} onClick={() => setDmode(id)} className="rounded-2xl flex flex-col items-center justify-center" style={{ border: "3px solid #1a1a1a", background: dmode === id ? "#bbf7d0" : "#fff", height: 50, boxShadow: "2px 2px 0 #1a1a1a", lineHeight: 1.05 }}>
+                  <span style={{ fontSize: 18 }}>{ic}</span>
+                  <span style={{ fontSize: 13 }}>{lb}</span>
+                </button>
+              ))}
+              <button onClick={makePostal} disabled={busy} className="rounded-2xl flex flex-col items-center justify-center" style={{ border: "3px solid #1a1a1a", background: "#f9a8d4", height: 50, boxShadow: "2px 2px 0 #1a1a1a", lineHeight: 1.05 }}>
+                <span style={{ fontSize: 18 }}>📸</span>
+                <span style={{ fontSize: 13 }}>{busy ? "Armando…" : "Postal"}</span>
+              </button>
             </div>
           </>
         )}
