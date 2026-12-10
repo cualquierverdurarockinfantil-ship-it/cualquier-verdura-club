@@ -605,6 +605,8 @@ export default function ArmaTuArbol() {
   const [postal, setPostal] = useState(null);
   const [busy, setBusy] = useState(false);
   const [askPostal, setAskPostal] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [showVideo, setShowVideo] = useState(false);
   const [pName, setPName] = useState("");
   const [pMsg, setPMsg] = useState("");
   const [pFrom, setPFrom] = useState("");
@@ -818,6 +820,8 @@ export default function ArmaTuArbol() {
     document.body.appendChild(a);
     a.click();
     a.remove();
+    setSaved(true);
+    setTimeout(() => setSaved(false), 5000);
   };
 
   const reset = () => {
@@ -842,9 +846,22 @@ export default function ArmaTuArbol() {
           y hasta <strong>fotos de tu familia</strong> (se quedan solo en tu celular: nosotros no las guardamos ni las vemos). Al final descargás tu postal de
           &quot;¡Felices fiestas!&quot;.
         </p>
-        <button onClick={() => setPhase("work")} className="btn-cv-primary text-xl px-10 py-4">
-          ¡A armar!
-        </button>
+        <div className="flex flex-col items-center gap-3">
+          <button onClick={() => setPhase("work")} className="btn-cv-primary text-xl px-10 py-4">
+            ¡A armar!
+          </button>
+          <button onClick={() => setShowVideo(true)} className="font-bangers tracking-wide text-xl rounded-full px-6 py-2" style={{ border: "3px solid #1a1a1a", background: "#fff", boxShadow: "2px 2px 0 #1a1a1a" }}>
+            ▶ Mirá cómo se hace
+          </button>
+        </div>
+        {showVideo && (
+          <div className="fixed inset-0 flex flex-col items-center justify-center p-4" style={{ zIndex: 90, background: "rgba(0,0,0,.8)" }} onClick={() => setShowVideo(false)}>
+            <video src="/assets/fiestas/como-armar-tu-arbolito.mp4" controls autoPlay playsInline style={{ maxHeight: "78vh", maxWidth: "92vw", borderRadius: 16, border: "4px solid #fff", background: "#000" }} onClick={(e) => e.stopPropagation()} />
+            <button onClick={() => setShowVideo(false)} className="font-bangers tracking-wide text-lg rounded-full px-8 py-2 mt-4" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
+              Cerrar
+            </button>
+          </div>
+        )}
       </div>
     );
   }
@@ -1193,6 +1210,15 @@ export default function ArmaTuArbol() {
             <button onClick={() => setPostal(null)} className="font-bangers tracking-wide text-lg rounded-full py-2" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
               Seguir decorando
             </button>
+          </div>
+        </div>
+      )}
+
+      {saved && (
+        <div role="status" className="fixed left-0 right-0 flex justify-center px-4" style={{ zIndex: 95, top: 24, pointerEvents: "none" }}>
+          <div className="font-fredoka text-center" style={{ background: "#16a34a", color: "#fff", border: "3px solid #1a1a1a", borderRadius: 18, padding: "12px 18px", boxShadow: "3px 3px 0 #1a1a1a", maxWidth: 340, fontWeight: 600, fontSize: 17, lineHeight: 1.25 }}>
+            ✅ ¡Tu postal se guardó en tu teléfono!
+            <div style={{ fontWeight: 400, fontSize: 14, marginTop: 4 }}>Buscala en Descargas o en tu galería</div>
           </div>
         </div>
       )}
