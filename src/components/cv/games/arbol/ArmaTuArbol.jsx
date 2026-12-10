@@ -146,7 +146,7 @@ function drawBulb(g, x, y, color, halo = true) {
   g.restore();
 }
 
-async function buildPostal({ built, items, lights, bg }) {
+async function buildPostal({ built, items, lights, bg, msg }) {
   const cw = 1080;
   const ch = 1350;
   const canvas = document.createElement("canvas");
@@ -273,8 +273,27 @@ async function buildPostal({ built, items, lights, bg }) {
   g.strokeStyle = "rgba(0,0,0,.45)";
   g.lineWidth = 6;
   g.font = "44px Fredoka, Arial, sans-serif";
-  g.strokeText("Que la pasen en familia, con la mesa llena 🎄", cw / 2, 1150);
-  g.fillText("Que la pasen en familia, con la mesa llena 🎄", cw / 2, 1150);
+  {
+    const text = (msg || "").trim() || "Que la pasen en familia, con la mesa llena 🎄";
+    // partir en hasta 2 renglones
+    const words = text.split(/\s+/);
+    const lines = [];
+    let cur = "";
+    words.forEach((w) => {
+      const t = cur ? `${cur} ${w}` : w;
+      if (g.measureText(t).width > cw - 140 && cur) {
+        lines.push(cur);
+        cur = w;
+      } else cur = t;
+    });
+    lines.push(cur);
+    const shown = lines.slice(0, 2);
+    const y0 = shown.length === 2 ? 1104 : 1150;
+    shown.forEach((ln, i) => {
+      g.strokeText(ln, cw / 2, y0 + i * 50);
+      g.fillText(ln, cw / 2, y0 + i * 50);
+    });
+  }
   const plateW = 780;
   const plateH = 100;
   const px = (cw - plateW) / 2;
@@ -528,6 +547,9 @@ export default function ArmaTuArbol() {
   const [drag, setDrag] = useState(null);
   const [postal, setPostal] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [askPostal, setAskPostal] = useState(false);
+  const [pName, setPName] = useState("");
+  const [pMsg, setPMsg] = useState("");
   const [buildTab, setBuildTab] = useState("pot");
 
   const areaRef = useRef(null);
@@ -723,7 +745,8 @@ export default function ArmaTuArbol() {
   const makePostal = async () => {
     setBusy(true);
     try {
-      setPostal(await buildPostal({ built, items, lights, bg }));
+      setPostal(await buildPostal({ built, items, lights, bg, msg: pMsg }));
+      setAskPostal(false);
     } finally {
       setBusy(false);
     }
@@ -732,7 +755,8 @@ export default function ArmaTuArbol() {
     if (!postal) return;
     const a = document.createElement("a");
     a.href = postal;
-    a.download = "felices-fiestas-mi-arbolito.png";
+    const slug = pName.trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+    a.download = `${slug || "mi-postal"}.png`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -1072,20 +1096,38 @@ export default function ArmaTuArbol() {
                   <span style={{ fontSize: 13 }}>{lb}</span>
                 </button>
               ))}
-              <button onClick={makePostal} disabled={busy} className="rounded-2xl flex flex-col items-center justify-center" style={{ border: "3px solid #1a1a1a", background: "#f9a8d4", height: 50, boxShadow: "2px 2px 0 #1a1a1a", lineHeight: 1.05 }}>
+              <button onClick={() => setAskPostal(true)} className="rounded-2xl flex flex-col items-center justify-center" style={{ border: "3px solid #1a1a1a", background: "#f9a8d4", height: 50, boxShadow: "2px 2px 0 #1a1a1a", lineHeight: 1.05 }}>
                 <span style={{ fontSize: 18 }}>📸</span>
-                <span style={{ fontSize: 13 }}>{busy ? "Armando…" : "Postal"}</span>
+                <span style={{ fontSize: 13 }}>Descargar</span>
               </button>
             </div>
           </>
         )}
       </div>
 
+      {askPostal && (
+        <div className="fixed inset-0 flex items-center justify-center p-4" style={{ zIndex: 80, background: "rgba(0,0,0,.6)" }} onPointerDown={() => !busy && setAskPostal(false)}>
+          <div className="w-full bg-white rounded-3xl p-5" style={{ maxWidth: 360, border: "4px solid #1a1a1a" }} onPointerDown={(e) => e.stopPropagation()}>
+            <h3 className="font-bangers text-3xl tracking-wide text-cv-dark text-center mb-3">Tu postal</h3>
+            <label className="font-bangers tracking-wide text-gray-700">Nombre de la postal</label>
+            <input value={pName} onChange={(e) => setPName(e.target.value)} maxLength={40} placeholder="Ej: Para el abuelo" className="w-full rounded-xl px-3 py-2 mb-3 font-fredoka" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
+            <label className="font-bangers tracking-wide text-gray-700">
+              Mensaje <span className="font-fredoka text-gray-500 text-sm">(opcional, sale escrito en la postal)</span>
+            </label>
+            <textarea value={pMsg} onChange={(e) => setPMsg(e.target.value)} maxLength={90} rows={2} placeholder="Ej: ¡Felices fiestas, abuelos! Los queremos mucho" className="w-full rounded-xl px-3 py-2 mb-4 font-fredoka resize-none" style={{ border: "2px solid #1a1a1a", fontSize: 16 }} />
+            <button onClick={makePostal} disabled={busy} className="btn-cv-primary text-lg py-3 w-full">{busy ? "Armando…" : "Crear mi postal"}</button>
+            <button onClick={() => setAskPostal(false)} className="font-bangers tracking-wide text-lg rounded-full py-2 w-full mt-2" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
+              Volver
+            </button>
+          </div>
+        </div>
+      )}
+
       {postal && (
         <div className="fixed inset-0 flex flex-col items-center justify-center p-4" style={{ zIndex: 80, background: "rgba(0,0,0,.7)" }}>
           <img src={postal} alt="Tu postal de Felices fiestas" style={{ maxHeight: "68vh", maxWidth: "92vw", borderRadius: 16, border: "4px solid #fff" }} />
           <div className="flex flex-col gap-2 mt-4 w-full" style={{ maxWidth: 320 }}>
-            <button onClick={download} className="btn-cv-primary text-lg py-3">⬇️ Descargar mi postal</button>
+            <button onClick={download} className="btn-cv-primary text-lg py-3">⬇️ Descargar postal</button>
             <button onClick={() => setPostal(null)} className="font-bangers tracking-wide text-lg rounded-full py-2" style={{ border: "3px solid #1a1a1a", background: "#fff" }}>
               Seguir decorando
             </button>
